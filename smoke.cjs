@@ -1,4 +1,18 @@
 const {chromium}=require('playwright'),assert=require('node:assert');
+const pose=require('node:vm').runInNewContext(require('node:fs').readFileSync('src/effects.js','utf8')+'\nboatPose',{tau:2*Math.PI});
+for(const preview of [true,false]){
+  const start=preview?9:0, period=preview?24:72;
+  let prev=pose(start,preview);
+  for(let i=1;i<=720;i++){
+    const b=pose(start+i*period/720,preview);
+    assert(b.scale>.2&&b.y>=301&&b.y<=318);
+    assert(b.x-27*b.scale>190&&b.x+27*b.scale<421);
+    assert(Math.abs(b.x-prev.x)<1);
+    assert(i<=360?b.scale<prev.scale:b.scale>prev.scale);
+    prev=b;
+  }
+  assert(Math.abs(prev.x-pose(start,preview).x)<1e-6);
+}
 (async()=>{
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
 try{
@@ -51,6 +65,13 @@ for(const width of [720,320]){
     await p.locator('#examples button').nth(index).click();
     await p.waitForTimeout(140);
     await card.evaluate((e,t)=>{e.t=t;e.draw()},time);
+    if(index===1){
+      for(const seconds of [9,14,21,28,33]){
+        await card.evaluate((e,t)=>{e.t=t;e.draw()},seconds);
+        await card.screenshot({path:'boat-'+width+'-'+seconds+'.local.png'});
+      }
+      await card.evaluate((e,t)=>{e.t=t;e.draw()},time);
+    }
     const frame=await pixels();
     await card.screenshot({path:'effect-'+width+'-'+index+'.local.png'});
     await card.evaluate(e=>{e.t+=.25;e.draw()});

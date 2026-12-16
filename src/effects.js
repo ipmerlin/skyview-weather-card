@@ -133,8 +133,11 @@ function splash(c,t,preview,summer){
   if(age>2.3)return;
   const start=t-age;
   let x=310+Math.sin(Math.floor((t-2)/period)*17)*46;
-  const boat=wrap(start,preview?24:69)/24;
-  if(summer&&boat<=1&&Math.abs(181+245*boat-x)<70)x=boat<.5?376:232;
+  if(summer){
+    // Keep the entire jump and its rings clear of the moving hull.
+    const path=[0,.6,1.2,1.8,2.3].map(dt=>boatPose(start+dt,preview));
+    if(path.some(b=>Math.abs(b.x-x-14)<42+29*b.scale))x=path[2].x<314?392:196;
+  }
   if(age<.64){
     const u=age/.64;
     c.save();c.translate(x+28*u,315-68*u*(1-u));c.rotate(Math.atan2(136*u-68,28));
@@ -162,24 +165,54 @@ function person(c,x,y,coat,tilt,arms){
   stroke(c,coat,2.1,0,-6,arms*.5,-3,arms,-4);
   disc(c,arms,-4,1,'#26262c');c.restore();
 }
+// A closed course narrows towards the valley. The tangent sets the heading
+// in the water plane, before vertical foreshortening.
+function boatPose(t,preview){
+  const a=tau*(preview?(t-9)/24:t/72);
+  const s=Math.sin(a),z=Math.cos(a),depth=(1+z)/2;
+  const scale=.21+.94*depth;
+  const radius=34+42*depth;
+  const dx=radius*z-21*s*s-5*s,dy=-60*s;
+  const length=Math.hypot(dx,dy);
+  return {x:306+10*depth+radius*s,y:301+17*depth,scale,
+    forward:dx/length,toward:dy/length};
+}
 function rowboat(c,t,preview){
-  const u=wrap(t,preview?24:69)/24;
-  if(u>1)return;
-  const x=181+245*u,y=309+Math.sin(t*2)*.7;
-  c.save();c.translate(x,y);c.globalAlpha=clamp(Math.min(u,1-u)*9);
-  for(const d of [-1,1])stroke(c,'#c7e9f9af',.85,-19,0,-35,d*2,-52,d*4);
+  const {x,y,scale,forward,toward}=boatPose(t,preview);
+  c.save();clipLake(c,false);
+  for(const side of [-1,1]){
+    c.beginPath();
+    for(let i=0;i<=12;i++){
+      const b=boatPose(t-(preview?1:3)*(.5+i*.08),preview);
+      const spread=side*b.scale*(3+i*1.1);
+      c.lineTo(b.x-b.toward*spread,b.y+b.forward*spread*.22);
+    }
+    c.lineWidth=.8*scale;c.strokeStyle='#d9f4ff85';c.stroke();
+  }
+  c.restore();
+  c.save();c.translate(x,y+scale*.42*Math.sin(t*2));c.scale(scale,scale);
   const strokePhase=t*2.45;
+  const width=Math.hypot(forward,.34*toward);
+  const bow=forward*2;
   for(const reflected of [true,false]){
     c.save();
     if(reflected){c.scale(1,-.58);c.globalAlpha*=.33}
-    person(c,10,-6,'#efaa36',.08,4);
-    person(c,-8,-6,'#b34228',.36*Math.sin(strokePhase),-5);
-    c.fillStyle='#381c16';c.beginPath();c.moveTo(-26,-6);c.lineTo(-19,0);
-    c.lineTo(17,0);c.quadraticCurveTo(24,-1,27,-8);c.quadraticCurveTo(2,-4,-26,-6);c.fill();
-    stroke(c,'#e1ac6c',1.4,-25,-6,0,-5,26,-8);
-    const blade=-8+15*Math.sin(strokePhase),height=3+3*Math.cos(strokePhase);
-    stroke(c,'#41271e',1.25,-13+3*Math.sin(strokePhase),-10,blade,height);
-    stroke(c,'#af7647',2.4,blade,height,blade+Math.sin(strokePhase)*4,height+2);
+    oval(c,0,-6,25*width,1.4+3*Math.abs(toward),'#512d1d');
+    const passenger=()=>person(c,10*forward,-6+2*toward,'#efaa36',.08*forward,4*forward);
+    const rower=()=>person(c,-8*forward,-6-2*toward,'#b34228',.36*Math.sin(strokePhase)*forward,-5*forward);
+    if(toward>0){rower();passenger()}else{passenger();rower()}
+    c.save();c.scale(width,1);
+    c.fillStyle='#381c16';c.beginPath();c.moveTo(-26,-7+bow/2);c.lineTo(-18,0);
+    c.lineTo(18,0);c.lineTo(26,-7-bow/2);c.quadraticCurveTo(0,-3,-26,-7+bow/2);c.fill();
+    stroke(c,'#e1ac6c',1.4,-26,-7+bow/2,0,-5,26,-7-bow/2);
+    c.restore();
+    for(const side of [-1,1]){
+      const reach=-8+15*Math.sin(strokePhase);
+      const blade=reach*forward-19*side*toward;
+      const height=1+3*Math.cos(strokePhase)+2.5*side*forward+.18*reach*toward;
+      stroke(c,'#41271e',1.25,(-13+3*Math.sin(strokePhase))*forward,-10,blade,height);
+      stroke(c,'#af7647',2.4,blade,height,blade+4*(Math.sin(strokePhase)*forward-side*toward),height+2);
+    }
     c.restore();
   }
   c.restore();
