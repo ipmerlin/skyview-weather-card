@@ -6,6 +6,17 @@ for(const [date,expected] of [
   ['2026-12-14T20:59Z',false],['2026-12-14T21:00Z',true],
   ['2027-01-14T20:59Z',true],['2027-01-14T21:00Z',false]
 ])assert.equal(holiday(new Date(date),'Europe/Moscow'),expected);
+// The fixtures remain when HA reports off or has no outdoor entity.
+for(const outdoor of [null,false,true]){
+  const panes=[],glows=[];
+  const shore=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+'\nshoreDetails',{
+    stroke(){},oval(){},flare(c,x){glows.push(x)}
+  });
+  const canvas={save(){},restore(){},scale(){},translate(){},fillRect(x){panes.push(x)}};
+  shore(canvas,620,365,{season:'spring',cabin:{outdoor},light:{day:0}});
+  assert.equal(new Set(panes).size,2);
+  assert.equal(glows.length>0,outdoor===true);
+}
 const oldWinter={...first,ice:.78};
 assert.equal(surface(oldWinter,1000,true,-5,0).ice,1);
 assert.equal(surface(null,0,true,-15,0).ice,1);

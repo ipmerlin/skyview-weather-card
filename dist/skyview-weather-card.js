@@ -1067,7 +1067,6 @@ function sceneEffects(c,w,h,card,layer){
 function shoreDetails(c,w,h,card){
   const {cabin,festive,season,t,light:{day}}=card;
   const camp=season==='summer'&&card.cfg.effects!==false;
-  if(!camp&&!festive&&!cabin.present&&cabin.outdoor==null)return;
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
   if(festive){
     let n=0;
@@ -1082,15 +1081,22 @@ function shoreDetails(c,w,h,card){
     }
   }
   c.globalAlpha=1;
-  if(cabin.outdoor!=null)for(const x of [461,580]){
-    stroke(c,'#16191d',1.45,x,282,x,265);
-    stroke(c,'#16191d',3,x,282,x,280);
-    stroke(c,'#17191b',5,x,265,x,261);
-    stroke(c,'#13151d',1.5,x-3,261,x,259,x+3,261);
+  for(const x of [461,580]){
+    const rim=day>.45?'#bbc5c8':'#768ba4';
+    oval(c,x,282,4,1,'#080d1777');
+    stroke(c,'#10151d',2.4,x,282,x,265);
+    stroke(c,rim,.8,x-.6,280,x-.6,266);
+    stroke(c,'#151921',4,x,281,x,279);
+    stroke(c,'#10151d',6,x,264,x,261);
+    c.fillStyle=day>.45?'#bfd1da':'#788fa9';
+    c.fillRect(x-2,260,4,5);
+    stroke(c,'#1c2531',.7,x,260,x,265);
+    stroke(c,'#111720',2,x-3.5,259.5,x,257,x+3.5,259.5,x-3.5,259.5);
+    stroke(c,rim,.8,x-3.5,259,x,256.5,x+3.5,259);
     if(cabin.outdoor){
       flare(c,x,263,18-day*10,'#ffb03bbb');
       flare(c,x,263,7,'#ffb635');
-      oval(c,x,263.3,1.65,2.1,'#fffada');
+      oval(c,x,262.5,2,2.6,'#fffada');
       c.save();c.translate(x,282);c.scale(1,.32);
       flare(c,0,0,18,'#ffba526e');c.restore();
     }
