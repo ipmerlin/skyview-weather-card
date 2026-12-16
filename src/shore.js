@@ -2,8 +2,13 @@ const lampPositions=[461,571];
 function hasCamp(card){
   return card.season==='summer'&&card.cfg.effects!==false;
 }
-function hasFire({model:{wind,kind}}){
-  return Math.abs(wind)<10&&['sunny','clear-night','partlycloudy','cloudy','fog','windy','windy-variant'].includes(kind);
+// One destination for the same pair in both the cached shore and animated lake.
+function summerVisitors(card){
+  if(!hasCamp(card)||card.model.unavailable)return null;
+  const {kind,wind,elev}=card.model;
+  const fair=fairWeather(kind);
+  if(fair&&elev>0&&Math.abs(wind)<7&&!card.surface.ice)return 'boat';
+  return (fair||kind==='fog')&&Math.abs(wind)<10?'camp':null;
 }
 
 // Composite into the cached landscape before applying the valley's light and shadows.
@@ -27,7 +32,7 @@ function shoreObjects(c,w,h,card){
   if(hasCamp(card)){
     oval(c,134,296,14,1.2,'#0b101978');
     photo(278,431,893,379,118,283.5,31,13.4);
-    if(hasFire(card))photo(278,811,952,433,149,287,22,10);
+    if(summerVisitors(card)==='camp')photo(278,811,952,433,149,287,22,10);
   }
   c.restore();
 }
@@ -77,7 +82,7 @@ function shoreDetails(c,w,h,card){
     c.globalCompositeOperation='lighter';
     c.globalAlpha=.66*(1-day);
     flare(c,135,291,8,'#ff9039');
-    if(hasFire(card))campfire(c,card,day,t);
+    if(summerVisitors(card)==='camp')campfire(c,card,day,t);
   }
   c.restore();
 }

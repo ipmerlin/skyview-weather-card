@@ -241,6 +241,9 @@ function chimney(c,t,wind,night){
   }
   c.restore();
 }
+function fairWeather(kind){
+  return ['clear-night','sunny','partlycloudy','cloudy','windy','windy-variant'].includes(kind);
+}
 function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
   if(unavailable||card.cfg.effects===false){
@@ -249,8 +252,8 @@ function sceneEffects(c,w,h,card,layer){
     }
     return;
   }
-  const summer=card.season==='summer',winter=card.season==='winter';
-  const fair=['clear-night','sunny','partlycloudy','cloudy','windy','windy-variant'].includes(kind);
+  const winter=card.season==='winter';
+  const fair=fairWeather(kind);
   const calm=fair&&Math.abs(wind)<7;
   const t=card.t,preview=card.cfg.preview_effects===true;
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
@@ -270,8 +273,9 @@ function sceneEffects(c,w,h,card,layer){
     if(calm&&elev>0){
       if(winter&&card.surface.ice>.73)skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
-        if(summer)rowboat(c,t,preview,loadPlate(card,'boat'));
-        splash(c,t,preview,summer);
+        const boating=summerVisitors(card)==='boat';
+        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));
+        splash(c,t,preview,boating);
       }
     }
   }

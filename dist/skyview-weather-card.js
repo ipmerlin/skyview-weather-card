@@ -1032,6 +1032,9 @@ function chimney(c,t,wind,night){
   }
   c.restore();
 }
+function fairWeather(kind){
+  return ['clear-night','sunny','partlycloudy','cloudy','windy','windy-variant'].includes(kind);
+}
 function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
   if(unavailable||card.cfg.effects===false){
@@ -1040,8 +1043,8 @@ function sceneEffects(c,w,h,card,layer){
     }
     return;
   }
-  const summer=card.season==='summer',winter=card.season==='winter';
-  const fair=['clear-night','sunny','partlycloudy','cloudy','windy','windy-variant'].includes(kind);
+  const winter=card.season==='winter';
+  const fair=fairWeather(kind);
   const calm=fair&&Math.abs(wind)<7;
   const t=card.t,preview=card.cfg.preview_effects===true;
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
@@ -1061,8 +1064,9 @@ function sceneEffects(c,w,h,card,layer){
     if(calm&&elev>0){
       if(winter&&card.surface.ice>.73)skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
-        if(summer)rowboat(c,t,preview,loadPlate(card,'boat'));
-        splash(c,t,preview,summer);
+        const boating=summerVisitors(card)==='boat';
+        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));
+        splash(c,t,preview,boating);
       }
     }
   }
@@ -1075,8 +1079,13 @@ const lampPositions=[461,571];
 function hasCamp(card){
   return card.season==='summer'&&card.cfg.effects!==false;
 }
-function hasFire({model:{wind,kind}}){
-  return Math.abs(wind)<10&&['sunny','clear-night','partlycloudy','cloudy','fog','windy','windy-variant'].includes(kind);
+// One destination for the same pair in both the cached shore and animated lake.
+function summerVisitors(card){
+  if(!hasCamp(card)||card.model.unavailable)return null;
+  const {kind,wind,elev}=card.model;
+  const fair=fairWeather(kind);
+  if(fair&&elev>0&&Math.abs(wind)<7&&!card.surface.ice)return 'boat';
+  return (fair||kind==='fog')&&Math.abs(wind)<10?'camp':null;
 }
 
 // Composite into the cached landscape before applying the valley's light and shadows.
@@ -1100,7 +1109,7 @@ function shoreObjects(c,w,h,card){
   if(hasCamp(card)){
     oval(c,134,296,14,1.2,'#0b101978');
     photo(278,431,893,379,118,283.5,31,13.4);
-    if(hasFire(card))photo(278,811,952,433,149,287,22,10);
+    if(summerVisitors(card)==='camp')photo(278,811,952,433,149,287,22,10);
   }
   c.restore();
 }
@@ -1150,7 +1159,7 @@ function shoreDetails(c,w,h,card){
     c.globalCompositeOperation='lighter';
     c.globalAlpha=.66*(1-day);
     flare(c,135,291,8,'#ff9039');
-    if(hasFire(card))campfire(c,card,day,t);
+    if(summerVisitors(card)==='camp')campfire(c,card,day,t);
   }
   c.restore();
 }
@@ -1194,7 +1203,7 @@ const sceneList=[
   ['Ветер и облака','autumn','morning','windy-variant',2,1],
   ['Дальняя гроза','summer','sunset','lightning',5,6],
   ['Новый год','winter','night','snowy',13,4],
-  ['Туристы на берегу','summer','day','partlycloudy',4,3],
+  ['Туристы на берегу','summer','day','partlycloudy',4,3,7],
   ['Ночь у костра','summer','night','clear',4,4],
   ['Приезд на дачу','autumn','sunset','clear',2,2]
 ];
@@ -1300,12 +1309,12 @@ function openDemo(host){
     }};
   }
   function choose(i){
-    manualWind=undefined;
     endCycle();
     index=wrap(i,sceneList.length);preset.value=String(index);
     preview.previewVisit=sceneList[index][0]==='Приезд на дачу';
     preview.previewHoliday=sceneList[index][0]==='Новый год';
-    const [,s,t,k,start,p]=sceneList[index];
+    const [,s,t,k,start,p,wind]=sceneList[index];
+    manualWind=wind;
     season.value=s;time.value=t;weather.value=k;phase.value=String(p);
     show(start);
   }

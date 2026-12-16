@@ -129,6 +129,28 @@ for(const width of [320,720]){
   assert(await current.evaluate(e=>e.festive&&e.surface.ice===1));
   await p.waitForTimeout(200);
   await dialog.screenshot({path:'holiday-'+width+'.local.png'});
+  // Check both rendering layers, including the transition at 7 m/s.
+  await preset.selectOption('19');
+  for(const [speed,boat,camp] of [[7,false,true],[6,true,false],[10,false,false],[7,false,true]]){
+    await breeze.fill(String(speed));
+    const visible=await current.evaluate(async e=>{
+      await e.plates.shore.decode();
+      await e.plates.boat.decode();
+      const seen={boat:false,camp:false,tent:false};
+      const proto=CanvasRenderingContext2D.prototype,draw=proto.drawImage;
+      proto.drawImage=function(image,...args){
+        if(image===e.plates.boat)seen.boat=true;
+        if(image===e.plates.shore){
+          if(args[4]===149)seen.camp=true;
+          if(args[4]===118)seen.tent=true;
+        }
+        return draw.call(this,image,...args);
+      };
+      try{e.layers=null;e.draw()}finally{proto.drawImage=draw}
+      return seen;
+    });
+    assert.deepEqual(visible,{boat,camp,tent:true});
+  }
   for(const i of [19,20,21]){
     await preset.selectOption(String(i));
     assert.equal(await current.evaluate(e=>!!(e.cabin.outdoor&&e.cabin.present)),i===21);
