@@ -101,25 +101,29 @@ class Skyview extends HTMLElement {
     super();
     const root=this.attachShadow({mode:'open'});
     root.innerHTML=`<style>
-      :host{display:block;height:100%}ha-card{display:block;overflow:hidden;height:100%;background:#10233b;container-type:inline-size}
-      button{cursor:pointer;isolation:isolate;width:100%;height:100%;min-height:clamp(240px,59cqw,430px);position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;color:white;background:#12243d;padding:clamp(16px,5cqw,32px);font:500 clamp(13px,3.55cqw,19px)/1.25 system-ui;text-shadow:0 1px 5px #09193270}
-      button:focus-visible{outline:3px solid white;outline-offset:-4px}
-      #scene,button:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
-      button:before{content:'';z-index:-1;background:linear-gradient(90deg,#07172f94,transparent 70%),linear-gradient(0deg,#020f21df,transparent 29%)}
+      :host{display:block;height:100%}ha-card{position:relative;display:block;overflow:hidden;height:100%;background:#10233b;container-type:inline-size}
+      #weather{cursor:pointer;isolation:isolate;width:100%;height:100%;min-height:clamp(240px,59cqw,430px);position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;color:white;background:#12243d;padding:clamp(16px,5cqw,32px);font:500 clamp(13px,3.55cqw,19px)/1.25 system-ui;text-shadow:0 1px 5px #09193270}
+      #weather:focus-visible{outline:3px solid white;outline-offset:-4px}
+      #scene,#weather:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+      #weather:before{content:'';z-index:-1;background:linear-gradient(90deg,#07172f94,transparent 70%),linear-gradient(0deg,#020f21df,transparent 29%)}
       #temp{font-size:clamp(49px,15cqw,106px);font-weight:350;letter-spacing:-.055em;line-height:1.04;margin:2.5cqw 0 1cqw}
-      #title{font-weight:600;letter-spacing:.015em;overflow:hidden;white-space:nowrap;max-width:100%;text-overflow:ellipsis}
+      #title{font-weight:600;letter-spacing:.015em;overflow:hidden;white-space:nowrap;max-width:calc(100% - 78px);text-overflow:ellipsis}
       footer,span{display:flex;align-items:center;gap:6px}
       footer{margin-top:auto;padding-top:20px;gap:4cqw;width:100%;flex-wrap:wrap;font-size:clamp(12px,3cqw,17px)}
       svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#phase{margin-left:auto}
       @container(max-width:370px){#phase b{display:none}}b{font-weight:inherit}
-    </style><ha-card><button type="button"><canvas id="scene" aria-hidden="true"></canvas>
+      ${demoCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
       <div id="title"></div><div id="temp"></div><div id="condition"></div>
       <footer><span><svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0Q19 11 12 2Z"/></svg><b id="humidity"></b></span>
       <span><svg viewBox="0 0 24 24"><path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h10a3 3 0 1 1-3 3"/></svg><b id="speed"></b></span>
       <span id="phase"><canvas width="48" height="48" style="width:22px;height:22px"></canvas><b></b></span></footer>
-    </button></ha-card>`;
+    </button><button type="button" id="demoOpen" aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button></ha-card>`;
     this.el=sel=>root.querySelector(sel);
-    this.el('button').onclick=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:this.cfg.entity},bubbles:true,composed:true}));
+    this.el('#demoOpen').onclick=e=>{
+      e.stopPropagation();
+      if(this.ha&&this.cfg&&!this.isPreview)openDemo(this);
+    };
+    this.el('#weather').onclick=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:this.cfg.entity},bubbles:true,composed:true}));
     this.pic=new Image();
     this.motion=matchMedia('(prefers-reduced-motion: reduce)');
     this.watch=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.run()});
@@ -135,7 +139,7 @@ class Skyview extends HTMLElement {
     this.refresh();
   }
   disconnectedCallback(){
-    this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);
+    this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);
     document.removeEventListener('visibilitychange',this.run);
     this.motion.removeEventListener('change',this.run);
     cancelAnimationFrame(this.frame);
@@ -160,6 +164,9 @@ class Skyview extends HTMLElement {
       pic.src=landscapes[season];
     }
     this.layers=null; const m=this.model=sample(this.ha,this.cfg,now);
+    if(this.isPreview){
+      m.luna={altitude:m.elev<0 ? .72 : -1,azimuth:-.5};
+    }
     const a=m.unavailable?{}:m.a;
     this.el('#title').textContent=[this.cfg.name??'Дом',m.period].filter(Boolean).join('  ·  ');
     this.el('#temp').textContent=a.temperature==null?'—':fmt(a.temperature)+(a.temperature_unit==='°C'?'°':a.temperature_unit||'°');
@@ -174,11 +181,12 @@ class Skyview extends HTMLElement {
   }
   run=()=>{
     cancelAnimationFrame(this.frame);
-    if(!this.isConnected||!this.visible||document.hidden||!this.model)return;
+    if(this.closeDemo||!this.isConnected||!this.visible||document.hidden||!this.model)return;
     this.draw();
     if(this.motion.matches||this.cfg.animate===false)return;
     let last=performance.now();
     const tick=now=>{
+      if(this.motion.matches||this.closeDemo||!this.isConnected||!this.visible||document.hidden||this.cfg.animate===false)return;
       if(now-last>=40){this.t+=Math.min(.15,(now-last)/1000);last=now;this.draw()}
       this.frame=requestAnimationFrame(tick);
     };
@@ -311,5 +319,7 @@ if(!customElements.get(tag)){
   customElements.define(tag,Skyview);
   (window.customCards??=[]).push({type:tag,name:'Skyview Weather Card',description:'Погода, Солнце и Луна над горным озером',preview:true});
 }
+
+
 
 

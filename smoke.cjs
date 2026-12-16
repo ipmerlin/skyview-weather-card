@@ -5,7 +5,7 @@ try{
 const p=await browser.newPage({viewport:{width:720,height:540}});
 const errors=[];p.on('pageerror',e=>{errors.push(e);console.error(e)});
 await p.goto(require('url').pathToFileURL(process.cwd()+'/demo.html').href);
-const card=p.locator('skyview-weather-card');
+const card=p.locator('main > skyview-weather-card');
 await p.waitForTimeout(500);
 const backgrounds=new Set();
 for(const season of ['winter','spring','summer','autumn']){
@@ -32,7 +32,7 @@ for(let i=0;i<14;i++){
 await p.selectOption('select[aria-label=Сценарий]',String(i));
 await p.waitForTimeout(60);
 if([0,2,4,9].includes(i))await card.screenshot({path:width+'-'+i+'.local.png'});
-assert(await card.locator('button').evaluate(e=>e.scrollWidth<=e.clientWidth));
+assert(await card.locator('#weather').evaluate(e=>e.scrollWidth<=e.clientWidth));
 if(i===4)assert.equal(await p.locator('#condition').innerText(),'Метель');
 }}
 await p.selectOption('select[aria-label=Сценарий]','4');
@@ -41,7 +41,7 @@ const first=await pixels();
 await p.waitForTimeout(150);
 assert.notEqual(first===await pixels(),true);
 await p.emulateMedia({reducedMotion:'reduce'});
-await p.waitForTimeout(120);
+await p.waitForFunction(()=>document.querySelector("skyview-weather-card").motion.matches);await p.waitForTimeout(400);
 const still=await pixels();
 await p.waitForTimeout(150);
 assert.equal(still===await pixels(),true);
@@ -61,14 +61,55 @@ for(const width of [720,320]){
     assert.notEqual(plain===await pixels(),true);
   }
 }
+await p.emulateMedia({reducedMotion:'no-preference'});
+for(const width of [320,720]){
+  await p.setViewportSize({width,height:width===320?568:840});
+  await card.locator('#demoOpen').click();
+  const dialog=p.locator('dialog');
+  await dialog.waitFor({state:'visible',timeout:3000});
+  await p.waitForTimeout(300);
+  await p.screenshot({path:'dialog-'+width+'.local.png'});
+  assert(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth));
+  const preset=dialog.locator('#preset');
+  const current=dialog.locator('#preview skyview-weather-card');
+  for(let i=0;i<18;i++){
+    await preset.selectOption(String(i));
+    assert.equal(await current.evaluate(e=>e.model.unavailable),false);
+  }
+  await dialog.locator('#next').click();
+  assert.equal(await preset.inputValue(),'0');
+  await dialog.locator('#prev').click();
+  assert.equal(await preset.inputValue(),'17');
+  await dialog.locator('#auto').click();
+  if(width===720)await p.waitForFunction(()=>document.querySelector('skyview-weather-card').shadowRoot.querySelector('#preset').value==='0',null,{timeout:10000});
+  for(const [id,value] of [['timeChoice','night'],['weatherChoice','clear'],['seasonChoice','winter'],['moonChoice','4']]){
+    await dialog.locator('#'+id).selectOption(value);
+  }
+  assert.equal(await current.evaluate(e=>[e.season,e.model.kind,e.model.phase].join(',')),'winter,clear-night,Полнолуние');
+  assert.equal(await dialog.locator('#auto').getAttribute('aria-pressed'),'false');
+  await card.evaluate(e=>{
+    const states={...e.ha.states},w=states['weather.home'];
+    states['weather.home']={...w,attributes:{...w.attributes,temperature:12.3}};
+    e.hass={...e.ha,states};
+  });
+  assert.equal(await current.evaluate(e=>e.model.a.temperature),-12);
+  if(width===320)await dialog.locator('#back').click();
+  else await p.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached',timeout:3000});
+  assert.equal(await card.locator('#temp').innerText(),'12,3°');
+}
 await card.evaluate(e=>{e.addEventListener('hass-more-info',ev=>e.info=ev.detail.entityId)});
-await card.locator('button').press('Enter');
+await card.locator('#weather').press('Enter');
 assert.equal(await card.evaluate(e=>e.info),'weather.home');
 await card.evaluate(e=>{e.hass={config:e.ha.config,states:{}}});
 assert.match(await p.locator('#condition').innerText(),/Нет данных/);
 assert.equal(errors.length,0);console.log('OK');
 }finally{await browser.close()}
 })()
+
+
+
+
 
 
 

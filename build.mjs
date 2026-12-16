@@ -15,7 +15,9 @@ const landscapes = ${JSON.stringify(Object.fromEntries(['winter','spring','summe
   season,'data:image/webp;base64,'+readFileSync('src/'+(season==='summer'?'lake':season)+'.webp').toString('base64')
 ])))};
 ${read('effects.js')}
+${read('demo.js')}
 ${read('card.js')}
 })();
 `);
+
 
