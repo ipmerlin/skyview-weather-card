@@ -32,21 +32,36 @@ function shoreObjects(c,w,h,card){
   c.restore();
 }
 
+// Fascia corners on the bare and snow-covered plates, in landscape coordinates.
+// Follow the same blend as drawSurface, including thaws in winter.
+function roofLights(snow){
+  const corners=[[478,259,478.5,261.3],[495.6,242.9,495.1,244.8],
+    [514.6,256.3,514.6,259.2],[559.8,258,559.8,260.6]]
+    .map(([x,y,u,v])=>[x+(u-x)*snow,y+(v-y)*snow]);
+  const bulbs=[corners[0]];
+  for(let j=0;j<3;j++){
+    const [x,y]=corners[j],[u,v]=corners[j+1];
+    const count=j===2?11:6;
+    for(let i=1;i<=count;i++)bulbs.push([x+(u-x)*i/count,y+(v-y)*i/count]);
+  }
+  return bulbs;
+}
+
 function shoreDetails(c,w,h,card){
   const {cabin,festive,season,t,light:{day}}=card;
   if(!card.plates?.shore?.naturalWidth)return;
   const camp=hasCamp(card);
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
   if(festive){
-    let n=0;
-    for(const [x,y,u,v,count] of [[476,257,495,241,6],[495,241,514,258,6],[514,258,559,260,11]]){
-      for(let i=0;i<count;i++,n++){
-        const f=i/count,a=x+(u-x)*f,b=y+(v-y)*f+1+1.6*Math.sin(f*Math.PI);
-        const color=['#ffba43','#ff5353','#70eece','#fff4ba','#73bfff'][n%5];
-        c.globalAlpha=.62+.26*Math.sin(t*2+n*.8)-.25*day;
-        flare(c,a,b,4.6,color);c.globalAlpha=.96;
-        disc(c,a,b,1.05,color);disc(c,a,b,.46,'#fffada');
-      }
+    if(card.roofSnow!==card.surface.snow){
+      card.roofSnow=card.surface.snow;
+      card.bulbs=roofLights(card.roofSnow);
+    }
+    for(const [n,[a,b]] of card.bulbs.entries()){
+      const color=['#ffba43','#ff5353','#70eece','#fff4ba','#73bfff'][n%5];
+      c.globalAlpha=.62+.26*Math.sin(t*2+n*.8)-.25*day;
+      flare(c,a,b,4.6,color);c.globalAlpha=.96;
+      disc(c,a,b,1.05,color);disc(c,a,b,.46,'#fffada');
     }
   }
   c.globalAlpha=1;

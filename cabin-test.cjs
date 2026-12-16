@@ -6,6 +6,16 @@ for(const [date,expected] of [
   ['2026-12-14T20:59Z',false],['2026-12-14T21:00Z',true],
   ['2027-01-14T20:59Z',true],['2027-01-14T21:00Z',false]
 ])assert.equal(holiday(new Date(date),'Europe/Moscow'),expected);
+const roof=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+'\nroofLights');
+for(const snow of [0,.25,.5,.75,1]){
+  const lights=roof(snow);
+  assert.equal(lights.length,24);
+  assert(Math.abs(lights[6][1]-(242.9+1.9*snow))<.01);
+  for(const [x,y] of lights.slice(12)){
+    const f=(x-514.6)/45.2;
+    assert(Math.abs(y-(256.3+1.7*f+snow*(2.9-.3*f)))<.01);
+  }
+}
 // The fixtures remain when HA reports off or has no outdoor entity.
 for(const outdoor of [null,false,true]){
   const panes=[],glows=[];
