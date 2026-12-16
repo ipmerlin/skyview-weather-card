@@ -57,7 +57,7 @@ function loadPlate(card,key){
   if(!card.plates[key]){
     const image=card.plates[key]=new Image();
     image.onload=()=>{card.layers=null;card.draw()};
-    image.src=landscapes[key];
+    image.src=key==='shore'?shoreImage:landscapes[key];
   }
   return card.plates[key];
 }

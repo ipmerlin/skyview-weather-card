@@ -241,6 +241,7 @@ class Skyview extends HTMLElement {
     if(cover<.95) body(light.sun,false);
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
+      shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
       land.globalCompositeOperation='source-atop';
       land.fillStyle='rgba(3,17,48,'+(.67*(1-day)+.13*cover)+')';
@@ -249,6 +250,9 @@ class Skyview extends HTMLElement {
       land.fillRect(0,0,w,h);
       shadeTerrain(land,w,h,light);
       land.globalCompositeOperation='lighter';
+      // Retain reflected skylight on glass, metal and fabric at small display sizes.
+      land.globalAlpha=.22+.09*(1-day);
+      shoreObjects(land,w,h,this);
       land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
         if(y>800&&this.surface.ice>0)continue;

@@ -9,11 +9,12 @@ for(const [date,expected] of [
 // The fixtures remain when HA reports off or has no outdoor entity.
 for(const outdoor of [null,false,true]){
   const panes=[],glows=[];
-  const shore=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+'\nshoreDetails',{
+  const shore=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+'\n[shoreObjects,shoreDetails]',{
+    loadPlate(){return {naturalWidth:640}},
     stroke(){},oval(){},flare(c,x){glows.push(x)}
   });
-  const canvas={save(){},restore(){},scale(){},translate(){},fillRect(x){panes.push(x)}};
-  shore(canvas,620,365,{season:'spring',cabin:{outdoor},light:{day:0}});
+  const canvas={save(){},restore(){},scale(){},translate(){},drawImage(...args){panes.push(args[5])}};
+  for(const draw of shore)draw(canvas,620,365,{season:'spring',cabin:{outdoor},light:{day:0},plates:{shore:{naturalWidth:640}}});
   assert.equal(new Set(panes).size,2);
   assert.equal(glows.length>0,outdoor===true);
 }

@@ -62,7 +62,7 @@ function vegetation(c,w,h,card){
   const day=card.light.day,snow=card.surface.snow;
   const tint={summer:[52,81,48],autumn:[177,81,21],spring:[99,142,58],winter:[44,69,67]}[card.season];
   c.save();c.scale(w/620,h/365);c.lineCap='round';
-  for(const [base,ground,length,side] of [[-5,177,49,1],[-5,208,83,1],[-5,226,60,1],[624,215,42,-1],[624,245,65,-1],[624,260,47,-1]]){
+  for(const [base,ground,length,side] of [[-5,177,49,1],[-5,208,83,1],[-5,226,60,1],[624,215,42,-1],[624,245,37,-1],[624,260,31,-1]]){
     const gust=bend*(.72+.35*Math.sin(2*t+ground)+.19*Math.sin(t*4.2));
     const flex=side*gust*length*.18;
     const dark=rgb(mix([6,20,37],tint,day*.5));
