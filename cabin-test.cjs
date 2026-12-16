@@ -28,6 +28,13 @@ for(const outdoor of [null,false,true]){
   assert.equal(new Set(panes).size,2);
   assert.equal(glows.length>0,outdoor===true);
 }
+const visit=require('node:vm').runInNewContext(require('fs').readFileSync('src/wildlife.js','utf8')+'\nwildlifeVisit');
+const winterCard={model:{wind:2,kind:'sunny'},points:[[.31]]};
+const at=t=>visit({...winterCard,t});
+assert.equal(at(11.9),null);
+assert.equal(at(26),null);
+assert.equal(new Set([0,1,2,3].map(i=>at(12+97*i).id)).size,4);
+assert.equal(visit({...winterCard,t:16,model:{wind:2,kind:'blizzard'}}),null);
 const oldWinter={...first,ice:.78};
 assert.equal(surface(oldWinter,1000,true,-5,0).ice,1);
 assert.equal(surface(null,0,true,-15,0).ice,1);
@@ -43,6 +50,19 @@ assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0
  await p.goto(require('url').pathToFileURL(process.cwd()+'/demo.html').href);
  const card=p.locator('main > skyview-weather-card');
  const scene=async i=>{await p.selectOption('select[aria-label=Сценарий]',String(i));await p.waitForTimeout(170)};
+ await scene(2);
+ await card.evaluate(async e=>{await e.plates.moon.decode()});
+ for(const latitude of [56,-34]){
+   for(const [index,state] of ['new_moon','waxing_crescent','first_quarter','waxing_gibbous','full_moon','waning_gibbous','last_quarter','waning_crescent'].entries()){
+     const [left,right]=await card.evaluate((e,[latitude,state])=>{
+       e.hass={...e.ha,config:{...e.ha.config,latitude},states:{...e.ha.states,'sensor.moon_phase':{state}}};
+       const ctx=e.shadowRoot.querySelector('#phase canvas').getContext('2d');
+       return [7,41].map(x=>ctx.getImageData(x,24,1,1).data[0]>80);
+     },[latitude,state]);
+     const lit=[index>=4,index>0&&index<=4];
+     assert.deepEqual([left,right],latitude<0?lit.reverse():lit);
+   }
+ }
  await scene(2);
  const state=async(enabled,light,heat)=>card.evaluate((e,[enabled,light,heat])=>{
     e.setConfig({entity:'weather.home',home_integration:enabled,light_entity:'light.test',outdoor_light_entity:'switch.yard',presence_entity:'zone.home',heating_entity:'climate.test',preview_effects:true});

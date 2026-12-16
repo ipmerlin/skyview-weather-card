@@ -14,7 +14,7 @@ return SunCalc;
 const landscapes = ${JSON.stringify(Object.fromEntries(['winter','spring','summer','autumn'].map(season=>[
   season,'data:image/webp;base64,'+readFileSync('src/'+(season==='summer'?'lake':season)+'.webp').toString('base64')
 ])))};
-const detailImages=${JSON.stringify(Object.fromEntries(['shore','boat','skate','birds'].map(name=>[
+const detailImages=${JSON.stringify(Object.fromEntries(['shore','boat','skate','birds','wild','moon','comet'].map(name=>[
   name,'data:image/webp;base64,'+readFileSync('src/'+name+'.webp').toString('base64')
 ])))};
 ${read('surface.js')}
@@ -23,6 +23,7 @@ ${read('cabin.js')}
 ${read('light.js')}
 ${read('effects.js')}
 ${read('shore.js')}
+${read('wildlife.js')}
 ${read('demo.js')}
 ${read('card.js')}
 })();

@@ -21,7 +21,11 @@ const sceneList=[
   ['Новый год','winter','night','snowy',13,4],
   ['Туристы на берегу','summer','day','partlycloudy',4,3,7],
   ['Ночь у костра','summer','night','clear',4,4],
-  ['Приезд на дачу','autumn','sunset','clear',2,2]
+  ['Приезд на дачу','autumn','sunset','clear',2,2],
+  ['Медведь у озера','winter','day','clear',4,2,2,0],
+  ['Волк на берегу','winter','morning','partlycloudy',4,3,2,1],
+  ['Лиса на снегу','winter','day','clear',4,2,2,2],
+  ['Заяц-беляк','winter','day','cloudy',4,1,2,3]
 ];
 const seasonLabels={winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'};
 const times={dawn:['Рассвет',2,86],morning:['Утро',10,112],day:['День',52,166],sunset:['Закат',2,258],night:['Ночь',-25,315]};
@@ -129,7 +133,8 @@ function openDemo(host){
     index=wrap(i,sceneList.length);preset.value=String(index);
     preview.previewVisit=sceneList[index][0]==='Приезд на дачу';
     preview.previewHoliday=sceneList[index][0]==='Новый год';
-    const [,s,t,k,start,p,wind]=sceneList[index];
+    const [,s,t,k,start,p,wind,animal]=sceneList[index];
+    preview.previewAnimal=animal;
     manualWind=wind;
     season.value=s;time.value=t;weather.value=k;phase.value=String(p);
     show(start);

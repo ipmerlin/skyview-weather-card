@@ -14,7 +14,7 @@ function flare(c,x,y,r,color){
   g.addColorStop(0,color);g.addColorStop(1,'#93cbff00');
   disc(c,x,y,r,g);
 }
-function starlight(c,t,points,preview){
+function starlight(c,t,points,preview,card){
   for(let i=0;i<32;i++){
     const [u,v,z]=points[i],x=u*620,y=v*170;
     const pulse=.5+.5*Math.sin(t*(1+z*2)+i*31);
@@ -36,15 +36,24 @@ function starlight(c,t,points,preview){
     c.globalAlpha=clamp(Math.min(f,1-f)*(comet?7:4));
     c.translate(comet?620-445*f:350+230*seed-190*f,comet?28+86*f:4+28*seed+123*f);
     c.rotate(comet?-.19:-.57);
-    const len=comet?125:75;
+    if(comet){
+      const texture=loadPlate(card,'comet');
+      if(texture.naturalWidth){
+        c.globalCompositeOperation='screen';
+        c.drawImage(texture,-34,-48.5,190,95);
+        disc(c,0,0,.9,'#eeffff');
+      }
+      c.restore();continue;
+    }
+    const len=75;
     const tail=c.createLinearGradient(0,0,len,0);
     tail.addColorStop(0,'#fffcf3');tail.addColorStop(.24,'#addefba0');tail.addColorStop(1,'#91cfff00');
     c.fillStyle=tail;c.beginPath();c.moveTo(0,0);
-    c.quadraticCurveTo(len*.38,-2,len,comet?-20:-1);
-    c.lineTo(len,comet?9:1);c.closePath();c.fill();
-    stroke(c,tail,comet?1.5:1,0,0,len,0);
-    flare(c,0,0,comet?16:7,'#cef4ffcb');
-    disc(c,0,0,comet?2.3:1.45,'white');c.restore();
+    c.quadraticCurveTo(len*.38,-2,len,-1);
+    c.lineTo(len,1);c.closePath();c.fill();
+    stroke(c,tail,1,0,0,len,0);
+    flare(c,0,0,7,'#cef4ffcb');
+    disc(c,0,0,1.45,'white');c.restore();
   }
 }
 // Register each exposure at the breast so the torso stays steady through the stroke.
@@ -286,14 +295,15 @@ function sceneEffects(c,w,h,card,layer){
       c.ellipse(x*620/w,y*365/h,r*620/w,r*365/h,0,0,tau);
       c.clip('evenodd');
     }
-    starlight(c,t,card.points,preview);
+    starlight(c,t,card.points,preview,card);
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
   if(layer==='lake'){
+    if(winter)winterWildlife(c,card);
     if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
     if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
     if(calm&&elev>0){
-      if(winter&&card.surface.ice>.73)skaters(c,t,loadPlate(card,'skate'));
+      if(winter&&card.surface.ice>.73&&card.previewAnimal==null)skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
         if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));

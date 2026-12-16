@@ -17,19 +17,32 @@ function disc(ctx,x,y,r,color) {
   ctx.fillStyle=color;
   ctx.beginPath(); ctx.arc(x,y,r,0,tau); ctx.fill();
 }
-function moon(ctx,x,y,r,p,south) {
-  ctx.save(); ctx.translate(x,y);
-  if(south) ctx.rotate(Math.PI);
-  disc(ctx,0,0,r,'#253550');
-  ctx.clip();
-  const sign=p<=.5?1:-1;
-  ctx.fillStyle='#fffae7';
-  for(let i=-r;i<r;i+=.5){
-    const edge=Math.sqrt(r*r-i*i);
-    ctx.fillRect(sign*edge*Math.cos(p*tau),i,sign*edge*(1-Math.cos(p*tau)),.9);
+// Project the terminator onto a textured lunar disc. The same finished
+// canvas is used in the sky and in the phase indicator.
+function lunarDisc(card,p,south){
+  const image=loadPlate(card,'moon');
+  if(!image.naturalWidth)return null;
+  if(card.lunar?.phase===p&&card.lunar.south===south)return card.lunar.canvas;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=192;
+  const c=canvas.getContext('2d');
+  c.translate(96,96);
+  if(south)c.rotate(Math.PI);
+  c.beginPath();c.arc(0,0,96,0,tau);c.clip();
+  // Crop within the limb of the embedded photograph.
+  c.drawImage(image,-104,-103,212,210);
+  c.fillStyle='#fffae842';c.fillRect(-96,-96,192,192);
+  const sign=p<=.5?1:-1,cos=Math.cos(p*tau);
+  c.beginPath();
+  c.moveTo(-sign*98,-96);
+  for(let i=0;i<=96;i++){
+    const angle=Math.PI*i/96;
+    c.lineTo(sign*96*Math.sin(angle)*cos,-96*Math.cos(angle));
   }
-  for(let i=1;i<90;i++) disc(ctx,Math.sin(i*42)*r*.88,Math.cos(i*13)*r*.77,r*(i%6)/32,'#42506516');
-  ctx.restore();
+  c.lineTo(-sign*98,96);c.closePath();
+  c.fillStyle='#071329e8';c.fill();
+  card.lunar={phase:p,south,canvas};
+  return canvas;
 }
 
 // Periodic fractal noise lets the clouds cross the viewport without a seam.
@@ -53,7 +66,9 @@ function clouds() {
   }
   values.forEach((v,i)=>{
     const light=225-90*v;
-    pixels.data.set([light,light+6,light+14,255*clamp(.45+1.85*v)],4*i);
+    // Fade the lower edge of each cloud layer into the distant valley.
+    const fade=clamp((255-Math.floor(i/768))/40);
+    pixels.data.set([light,light+6,light+14,255*clamp(.45+1.85*v)*fade],4*i);
   });
   ctx.putImageData(pixels,0,0);
   return field;
@@ -177,8 +192,6 @@ class Skyview extends HTMLElement {
     this.el('#speed').textContent=a.wind_speed==null?'—':fmt(a.wind_speed)+' '+({'km/h':'км/ч','m/s':'м/с'}[a.wind_speed_unit]??a.wind_speed_unit??'');
     this.el('#phase b').textContent=this.el('#phase').title=m.phase;
     this.el('#phase').setAttribute('aria-label',m.phase);
-    const ctx=this.el('#phase canvas').getContext('2d');
-    ctx.clearRect(0,0,48,48);moon(ctx,24,24,21,m.p,m.south);
     this.run();
   }
   run=()=>{
@@ -220,6 +233,10 @@ class Skyview extends HTMLElement {
     sky.fillStyle=gradient;sky.fillRect(0,0,w,h);
     if(elev<0&&cover<.85) for(const [x,y,z] of this.points) disc(sky,x*w,y*h*.64,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9))+')');
     this.moonDisk=null;
+    const lunar=lunarDisc(this,p,south);
+    const icon=this.el('#phase canvas').getContext('2d');
+    icon.clearRect(0,0,48,48);
+    if(lunar)icon.drawImage(lunar,3,3,42,42);
     const body=({x,y,alt},isMoon)=>{
       if(alt< -1)return;
       const r=Math.min(w,h)*(isMoon?.061:.054);
@@ -229,11 +246,14 @@ class Skyview extends HTMLElement {
       halo.addColorStop(0,isMoon?'#c5deff77':'#fffde5');
       halo.addColorStop(.18,isMoon?'#afccfe35':'#fff4c995');
       halo.addColorStop(1,'#ffffff00');
+      const opacity=sky.globalAlpha;
+      if(isMoon)sky.globalAlpha*=Math.sin(Math.PI*p)**2;
       sky.fillStyle=halo;sky.fillRect(0,0,w,h);
-      if(isMoon){this.moonDisk={x,y,r};moon(sky,x,y,r,p,south)}
+      sky.globalAlpha=opacity;
+      if(isMoon){this.moonDisk={x,y,r};sky.drawImage(lunar,x-r,y-r,2*r,2*r)}
       else disc(sky,x,y,r,'#fffff6');
     };
-    if(p!==0&&cover<.95){
+    if(lunar&&p!==0&&cover<.95){
       sky.globalAlpha=1-day*.72;
       body(light.moon,true);
       sky.globalAlpha=1;
