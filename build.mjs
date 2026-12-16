@@ -11,7 +11,9 @@ ${read('SunCalc-LICENSE')}
 ${lib}
 return SunCalc;
 }());
-const landscape = "data:image/webp;base64,${readFileSync('src/lake.webp').toString('base64')}";
+const landscapes = ${JSON.stringify(Object.fromEntries(['winter','spring','summer','autumn'].map(season=>[
+  season,'data:image/webp;base64,'+readFileSync('src/'+(season==='summer'?'lake':season)+'.webp').toString('base64')
+])))};
 ${read('card.js')}
 })();
 `);

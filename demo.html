@@ -1,6 +1,10 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Skyview Weather Card</title>
 <style>body{background:#101823;color:white;font:16px system-ui;margin:0}main{max-width:620px;margin:6vh auto;padding:10px}ha-card,skyview-weather-card{display:block;border-radius:22px;overflow:hidden}select{font:inherit;padding:10px;border-radius:10px;margin-bottom:16px}</style>
-<main><select aria-label="Сценарий"></select><skyview-weather-card></skyview-weather-card></main>
+<main><select aria-label="Сценарий"></select>
+<select id="season" aria-label="Время года">
+<option value="winter">Зима</option><option value="spring">Весна</option>
+<option value="summer">Лето</option><option value="autumn">Осень</option>
+</select><skyview-weather-card></skyview-weather-card></main>
 <script src="dist/skyview-weather-card.js"></script>
 <script>
 const card=document.querySelector('skyview-weather-card'), menu=document.querySelector('select');
@@ -13,9 +17,11 @@ const scenes=[
 ];
 scenes.forEach(([label],i)=>menu.add(new Option(label,i)));
 card.setConfig({entity:'weather.home'});
-menu.onchange=()=>{
+const seasons=document.querySelector('#season');
+seasons.onchange=menu.onchange=()=>{
  const [label,state,elevation,wind_speed,cloud_coverage,temperature]=scenes[menu.value];
  card.hass={config:{latitude:56,longitude:38},states:{
+ 'sensor.season':{state:seasons.value},
  'weather.home':{state,attributes:{temperature,temperature_unit:'°C',humidity:85,wind_speed,wind_speed_unit:'km/h',cloud_coverage}},
  'sun.sun':{attributes:{elevation,azimuth:label==='Рассвет'?90:230,rising:label==='Рассвет'}},
  'sensor.moon_phase':{state:label==='Ночь'?'full_moon':'waxing_crescent'}}};

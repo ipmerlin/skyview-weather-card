@@ -58,6 +58,13 @@ function clouds() {
   ctx.putImageData(pixels,0,0);
   return field;
 }
+function currentSeason(hass,cfg,date){
+  const state=hass.states[cfg.season_entity]?.state;
+  if(Object.hasOwn(landscapes,state))return state;
+  const month=Number(new Intl.DateTimeFormat('en',{month:'numeric',timeZone:hass.config.time_zone}).format(date));
+  const shift=hass.config.latitude<0?2:0;
+  return ['winter','spring','summer','autumn'][(Math.floor(month/3)+shift)%4];
+}
 function sample(hass,cfg,date) {
   const state=hass.states[cfg.entity], a=state?.attributes||{};
   const sun=hass.states[cfg.sun_entity], s=sun?.attributes||{};
@@ -85,7 +92,7 @@ class Skyview extends HTMLElement {
     return {entity:hass?.states?.['weather.home']?'weather.home':Object.keys(hass?.states||{}).find(k=>k.startsWith('weather.'))||'weather.home'};
   }
   setConfig(config){
-    this.cfg={entity:'weather.home',sun_entity:'sun.sun',moon_entity:'sensor.moon_phase',blizzard_speed:10,...config};
+    this.cfg={entity:'weather.home',sun_entity:'sun.sun',moon_entity:'sensor.moon_phase',season_entity:'sensor.season',blizzard_speed:10,...config};
     this.refresh();
   }
   getCardSize(){return 5}
@@ -114,8 +121,6 @@ class Skyview extends HTMLElement {
     this.el=sel=>root.querySelector(sel);
     this.el('button').onclick=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:this.cfg.entity},bubbles:true,composed:true}));
     this.pic=new Image();
-    this.pic.onload=()=>{this.layers=null;this.draw()};
-    this.pic.src=landscape;
     this.motion=matchMedia('(prefers-reduced-motion: reduce)');
     this.watch=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.run()});
     this.resize=new ResizeObserver(()=>this.draw());
@@ -138,11 +143,23 @@ class Skyview extends HTMLElement {
   set hass(value){
     const c=this.cfg, old=this.ha;
     this.ha=value;
-    if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity].some(k=>old.states[k]!==value.states[k]))) this.refresh();
+    if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity].some(k=>old.states[k]!==value.states[k]))) this.refresh();
   }
   refresh(){
     if(!this.ha||!this.cfg)return;
-    this.layers=null; const m=this.model=sample(this.ha,this.cfg,new Date());
+    const now=new Date(), season=currentSeason(this.ha,this.cfg,now);
+    if(this.season!==season){
+      this.season=season;
+      const pic=new Image();
+      pic.onload=()=>{
+        if(this.season!==season)return;
+        this.pic=pic;
+        this.layers=null;
+        this.draw();
+      };
+      pic.src=landscapes[season];
+    }
+    this.layers=null; const m=this.model=sample(this.ha,this.cfg,now);
     const a=m.unavailable?{}:m.a;
     this.el('#title').textContent=[this.cfg.name??'Дом',m.period].filter(Boolean).join('  ·  ');
     this.el('#temp').textContent=a.temperature==null?'—':fmt(a.temperature)+(a.temperature_unit==='°C'?'°':a.temperature_unit||'°');
