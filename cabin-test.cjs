@@ -74,6 +74,21 @@ for(const preview of [false,true]){
   assert(frames[0][0]>660&&frames.at(-1)[0]<-170);
   assert(frames.every(([x,alpha],i)=>alpha===1&&(!i||x<frames[i-1][0])));
 }
+const flight=require('node:vm').runInNewContext(require('fs').readFileSync('src/aircraft.js','utf8')+'\nflightAt',{
+  fairWeather:require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+'\nfairWeather')
+});
+const fly=(t,seed,kind='sunny')=>flight({t,model:{kind,wind:2,cover:0},points:Array(10).fill([seed])});
+for(const seed of [.2,.8]){
+  assert.equal(fly(23,seed),null);
+  assert.equal(fly(30,seed,'fog'),null);
+  assert.equal(fly(70,seed),null);
+  assert.notEqual(fly(24,seed).helicopter,fly(137,seed).helicopter);
+  for(const start of [24,137]){
+    const first=fly(start,seed),last=fly(start+(first.helicopter?18:13),seed);
+    const clearance=first.helicopter?40:184;
+    assert(first.direction===1?first.x< -40&&last.x>620+clearance:first.x>660&&last.x< -clearance);
+  }
+}
 const oldWinter={...first,ice:.78};
 assert.equal(surface(oldWinter,1000,true,-5,0).ice,1);
 assert.equal(surface(null,0,true,-15,0).ice,1);

@@ -28,7 +28,9 @@ const sceneList=[
   ['Заяц-беляк','winter','day','cloudy',4,1,2,3],
   ['Лиса у полыньи','winter','day','clear',5,2,2,2,-2],
   ['Северное сияние','winter','night','clear',5,1],
-  ['Лавина в горах','winter','day','clear',2.8,2]
+  ['Лавина в горах','winter','day','clear',2.8,2],
+  ['Пролёт самолёта','summer','day','clear',5,2],
+  ['Вертолёт над долиной','autumn','morning','clear',8,3]
 ];
 const seasonLabels={winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'};
 const times={dawn:['Рассвет',2,86],morning:['Утро',10,112],day:['День',52,166],sunset:['Закат',2,258],night:['Ночь',-25,315]};
@@ -135,6 +137,7 @@ function openDemo(host){
     endCycle();
     index=wrap(i,sceneList.length);preset.value=String(index);
     preview.previewVisit=sceneList[index][0]==='Приезд на дачу';
+    preview.previewFlight=({'Пролёт самолёта':'jet','Вертолёт над долиной':'helicopter'})[sceneList[index][0]];
     preview.showAurora=sceneList[index][0]==='Северное сияние';
     preview.showAvalanche=sceneList[index][0]==='Лавина в горах';
     preview.previewHoliday=sceneList[index][0]==='Новый год';

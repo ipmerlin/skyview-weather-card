@@ -289,6 +289,7 @@ function sceneEffects(c,w,h,card,layer){
   const calm=fair&&Math.abs(wind)<7;
   const t=card.t,preview=card.cfg.preview_effects===true;
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
+  if(layer==='sky'||layer==='air')flyBy(c,card,layer);
   if(layer==='sky'&&elev< -6&&cover<.45&&fair){
     if(winter)aurora(c,card);
     if(card.moonDisk){
@@ -299,7 +300,7 @@ function sceneEffects(c,w,h,card,layer){
     }
     starlight(c,t,card.points,preview,card);
   }
-  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
+  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight)birds(c,t,preview,card);
   if(layer==='lake'){
     const visit=winter?wildlifeVisit(card):null;
     if(visit)winterWildlife(c,card,visit);
