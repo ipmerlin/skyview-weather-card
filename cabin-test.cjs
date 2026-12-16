@@ -96,7 +96,7 @@ assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0
      const [left,right]=await card.evaluate((e,[latitude,state])=>{
        e.hass={...e.ha,config:{...e.ha.config,latitude},states:{...e.ha.states,'sensor.moon_phase':{state}}};
        const ctx=e.shadowRoot.querySelector('#phase canvas').getContext('2d');
-       return [7,41].map(x=>ctx.getImageData(x,24,1,1).data[0]>80);
+       return [7,41].map(x=>ctx.getImageData(x,24,1,1).data[3]>128);
      },[latitude,state]);
      const lit=[index>=4,index>0&&index<=4];
      assert.deepEqual([left,right],latitude<0?lit.reverse():lit);

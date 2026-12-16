@@ -33,14 +33,20 @@ function lunarDisc(card,p,south){
   c.drawImage(image,-104,-103,212,210);
   c.fillStyle='#fffae842';c.fillRect(-96,-96,192,192);
   const sign=p<=.5?1:-1,cos=Math.cos(p*tau);
-  c.beginPath();
-  c.moveTo(-sign*98,-96);
-  for(let i=0;i<=96;i++){
-    const angle=Math.PI*i/96;
-    c.lineTo(sign*96*Math.sin(angle)*cos,-96*Math.cos(angle));
+  // Fade the texture into the actual sky across the terminator. Pixel
+  // coordinates are independent of the rotation applied to the photograph.
+  const pixels=c.getImageData(0,0,192,192);
+  const side=south?-sign:sign;
+  for(let y=0;y<192;y++){
+    const edge=Math.sqrt(96**2-(y-95.5)**2);
+    const softness=Math.min(9,edge*(1-Math.abs(cos))*.65);
+    for(let x=0;x<192;x++){
+      const distance=side*(x-95.5)-edge*cos;
+      const u=softness>0?clamp(.5+distance/softness):Number(p!==0);
+      pixels.data[4*(y*192+x)+3]*=u*u*(3-2*u);
+    }
   }
-  c.lineTo(-sign*98,96);c.closePath();
-  c.fillStyle='#071329e8';c.fill();
+  c.putImageData(pixels,0,0);
   card.lunar={phase:p,south,canvas};
   return canvas;
 }
@@ -231,11 +237,14 @@ class Skyview extends HTMLElement {
     gradient.addColorStop(.63,rgb(shade([24,49,89],[137,209,249],[255,144,90])));
     gradient.addColorStop(1,rgb(shade([62,94,134],[243,250,255],[255,222,140])));
     sky.fillStyle=gradient;sky.fillRect(0,0,w,h);
-    if(elev<0&&cover<.85) for(const [x,y,z] of this.points) disc(sky,x*w,y*h*.64,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9))+')');
     this.moonDisk=null;
     const lunar=lunarDisc(this,p,south);
     const icon=this.el('#phase canvas').getContext('2d');
     icon.clearRect(0,0,48,48);
+    if(Math.min(p,1-p)<.04){
+      icon.beginPath();icon.arc(24,24,20,0,tau);
+      icon.strokeStyle='#c2d6ee90';icon.lineWidth=2;icon.stroke();
+    }
     if(lunar)icon.drawImage(lunar,3,3,42,42);
     const body=({x,y,alt},isMoon)=>{
       if(alt< -1)return;
@@ -259,6 +268,11 @@ class Skyview extends HTMLElement {
       sky.globalAlpha=1;
     }
     if(cover<.95) body(light.sun,false);
+    if(elev<0&&cover<.85) for(const [u,v,z] of this.points){
+      const x=u*w,y=v*h*.64,m=this.moonDisk;
+      if(m&&Math.hypot(x-m.x,y-m.y)<m.r+1)continue;
+      disc(sky,x,y,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9))+')');
+    }
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
       shoreObjects(land,w,h,this);

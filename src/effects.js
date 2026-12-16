@@ -290,13 +290,13 @@ function sceneEffects(c,w,h,card,layer){
   const t=card.t,preview=card.cfg.preview_effects===true;
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
   if(layer==='sky'&&elev< -6&&cover<.45&&fair){
+    if(winter)aurora(c,card);
     if(card.moonDisk){
       const {x,y,r}=card.moonDisk;
       c.beginPath();c.rect(0,0,620,365);
       c.ellipse(x*620/w,y*365/h,r*620/w,r*365/h,0,0,tau);
       c.clip('evenodd');
     }
-    if(winter)aurora(c,card);
     starlight(c,t,card.points,preview,card);
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
