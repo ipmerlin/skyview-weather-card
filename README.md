@@ -37,3 +37,4 @@ animate: true
 ## Build
 
 Run `node build.mjs` with Node.js 20+ to regenerate the self-contained module in `dist/`. The landscape was generated with OpenAI ImageGen.
+Run the browser checks with `node smoke.cjs` after installing Playwright and its Chromium browser. Set `CHROME_PATH` to use an existing Chrome installation.

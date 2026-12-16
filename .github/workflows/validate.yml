@@ -6,8 +6,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: node build.mjs && node --check dist/skyview-weather-card.js && git diff --exit-code dist
       - uses: hacs/action@main
         with:
           category: plugin
+
