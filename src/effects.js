@@ -63,17 +63,64 @@ function birds(c,t,preview){
     oval(c,0,0,2.4,1.15,'#142234');c.restore();
   }
 }
+// Shared shoreline mask for reflections, ripples and whitecaps.
+function clipLake(c,ice){
+  c.beginPath();
+  if(ice){
+    c.moveTo(279,311);c.lineTo(315,305);c.lineTo(382,303);
+    c.bezierCurveTo(340,316,492,312,579,328);
+    c.bezierCurveTo(535,343,601,354,620,365);
+    c.lineTo(373,365);c.bezierCurveTo(320,352,433,341,385,328);
+    c.quadraticCurveTo(346,319,279,311);
+  }else{
+    c.moveTo(142,305);c.lineTo(375,300);c.lineTo(404,306);
+    c.lineTo(620,311);c.lineTo(620,365);c.lineTo(248,365);
+    c.lineTo(230,342);c.lineTo(184,338);c.lineTo(139,320);
+  }
+  c.closePath();c.clip();
+}
+function ripples(c,w,h,card,land){
+  const {wind,unavailable,elev}=card.model;
+  if(unavailable||!wind||card.cfg.effects===false)return;
+  const speed=Math.min(22,Math.abs(wind)),power=1-Math.exp(-speed/5);
+  const time=card.t*(.72+speed*.23),dir=Math.sign(wind);
+  c.save();c.scale(w/620,h/365);clipLake(c,card.season==='winter');
+  // Sample the cached lake in thin strips. Near ripples displace the reflected
+  // cabin and mountains more than distant ones at the waterline.
+  c.globalAlpha=.88*power;
+  const step=365/Math.min(land.height,548);
+  for(let y=301;y<365;y+=step){
+    const depth=(y-300)/65;
+    const phase=y*(3.25-.0036*y);
+    const offset=Math.sin(phase+time*2.2)+.55*Math.cos(y*.68-time*1.6)+.28*Math.sin(y*2.8+time);
+    const dx=dir*offset*(.45+depth*4.4)*power;
+    const dy=(.25+depth*1.6)*Math.sin(phase*.84+time*2)*power;
+    c.drawImage(land,0,(y+dy)*land.height/365,land.width,step*land.height/365,
+      dx,y,620,step+.35);
+  }
+  for(let i=0;i<60+power*220;i++){
+    const [u,v,z]=card.points[i],depth=.25+v;
+    const phase=i*21+time*(1.15+1.7*z);
+    const x=wrap(620*u+dir*time*depth*(4+z*5),620);
+    const y=303+v*62+Math.sin(phase)*power*depth;
+    const length=(2+z*9)*depth*(.8+power*.6);
+    c.globalAlpha=(elev<0?.29:.56)*power*(.52+.48*Math.sin(phase));
+    stroke(c,'#021d32',.65+power*.6,x-length,y+1,x+length,y+1);
+    stroke(c,'#d0edff',.5+power*.6,x-length,y,x+length,y);
+  }
+  c.restore();
+}
 function water(c,t,wind,points,night){
   const strength=clamp((Math.abs(wind)-3)/8);
+  if(!strength)return;
   c.save();
-  c.beginPath();c.moveTo(142,305);c.lineTo(370,300);c.lineTo(590,313);
-  c.lineTo(620,365);c.lineTo(237,365);c.lineTo(138,321);c.closePath();c.clip();
+  clipLake(c,false);
   for(let i=0;i<40+strength*108;i++){
     const [u,v,z]=points[i],depth=.35+v;
     const phase=t*(1.3+2*z)+i;
     const x=wrap(620*u+t*wind*depth*2,620),y=305+57*v+Math.sin(phase)*strength*depth;
     const length=(8+23*z)*depth,crest=(.35+strength*1.35)*depth;
-    c.globalAlpha=(night?.32:.8)*(.12+strength*.58)*(.55+.45*Math.sin(phase));
+    c.globalAlpha=(night?.32:.8)*strength*.7*(.55+.45*Math.sin(phase));
     c.beginPath();c.moveTo(x-length,y+1);
     c.quadraticCurveTo(x,y-crest*2,x+length,y);
     c.strokeStyle='#132e47';c.lineWidth=crest+1;c.stroke();

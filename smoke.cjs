@@ -86,6 +86,19 @@ for(const width of [320,720]){
     await preset.selectOption(String(i));
     assert.equal(await current.evaluate(e=>e.model.unavailable),false);
   }
+  await preset.selectOption('4');
+  const breeze=dialog.locator('#breeze');
+  for(const speed of [0,2,8,18]){
+    await breeze.fill(String(speed));
+    assert.equal(await current.evaluate(e=>Math.abs(e.model.wind)),speed);
+    await p.waitForTimeout(125);
+    await dialog.screenshot({path:'breeze-'+width+'-'+speed+'.local.png'});
+  }
+  await dialog.locator('#seasonChoice').selectOption('winter');
+  await p.waitForTimeout(250);
+  await breeze.fill('5');
+  await dialog.screenshot({path:'ice-'+width+'.local.png'});
+  await preset.selectOption('17');
   await dialog.locator('#next').click();
   assert.equal(await preset.inputValue(),'0');
   await dialog.locator('#prev').click();
@@ -116,6 +129,7 @@ assert.match(await p.locator('#condition').innerText(),/Нет данных/);
 assert.equal(errors.length,0);console.log('OK');
 }finally{await browser.close()}
 })()
+
 
 
 

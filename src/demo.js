@@ -51,6 +51,9 @@ dialog #timeline:not([hidden])+.row{display:none}
 dialog #seek{flex:1;min-width:0;accent-color:#9ae1ff}
 dialog #clock{font-variant-numeric:tabular-nums}
 dialog #play{min-width:44px}
+dialog #breeze{flex:1;min-width:0;accent-color:#9ae1ff;margin:0 10px;height:26px}
+dialog #windValue{min-width:68px;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-height:620px){dialog #preview skyview-weather-card{--preview-min:200px}}
 @media(max-width:390px){dialog .controls{padding:8px;gap:6px}dialog .pair{gap:6px}dialog header{padding:2px 10px 2px 15px}dialog select{margin-top:2px}dialog select,dialog button{font-size:13px;padding:0 5px}dialog .row{gap:5px}}
 `;
 function openDemo(host){
@@ -74,6 +77,8 @@ function openDemo(host){
         <label>Погода<select id="weatherChoice"></select></label>
         <label>Фаза Луны<select id="moonChoice"></select></label>
       </div>
+      <label class="row">Ветер<input id="breeze" type="range" min="0" max="22" step="0.5" value="2">
+        <output id="windValue" for="breeze"></output></label>
       <div class="row"><button id="auto" aria-pressed="false">▶ Автопоказ</button>
         <button id="back">К погоде HA</button></div>
     </div>`;
@@ -93,12 +98,17 @@ function openDemo(host){
   preview.el('#weather').tabIndex=-1;
   preview.setConfig({entity:'weather.preview',name:'Демо',preview_effects:true});
   el('preview').append(preview);
-  let index=0,interval;
+  let index=0,interval,manualWind;
   function show(start,position){
     const [,elevation,azimuth]=position??times[time.value],night=elevation<0;
-    const state=weather.value==='clear'?(night?'clear-night':'sunny'):weather.value;
-    const wind_speed=({windy:13,'windy-variant':10,blizzard:17,pouring:8,'lightning-rainy':9,fog:0.6})[state]??2;
+    let state=weather.value==='clear'?(night?'clear-night':'sunny'):weather.value;
+    const wind_speed=manualWind??({windy:13,'windy-variant':10,blizzard:17,pouring:8,'lightning-rainy':9,fog:.5})[state]??2;
+    el('breeze').value=String(wind_speed);
+    el('windValue').textContent=wind_speed?fmt(wind_speed)+' м/с':'Штиль';
     const cloud_coverage=({sunny:0,'clear-night':0,windy:14,partlycloudy:38,'windy-variant':67,fog:75})[state]??98;
+    if(wind_speed<7&&state==='windy')state=night?'clear-night':'sunny';
+    if(wind_speed<7&&state==='windy-variant')state='partlycloudy';
+    if(wind_speed<10&&state==='blizzard')state='snowy';
     const cooling=position?3+3*Math.cos((minutes-180)*tau/1440):(night?6:0);
     const temperature=({snowy:-5,blizzard:-13,'snowy-rainy':1,hail:6})[state]??
       ({spring:14,summer:25,autumn:10,winter:-6}[season.value]-cooling);
@@ -111,6 +121,7 @@ function openDemo(host){
     }};
   }
   function choose(i){
+    manualWind=undefined;
     endCycle();
     index=wrap(i,sceneList.length);preset.value=String(index);
     const [,s,t,k,start,p]=sceneList[index];
@@ -187,7 +198,13 @@ function openDemo(host){
   el('prev').onclick=()=>{autoplay(false);choose(index-1)};
   el('next').onclick=()=>{autoplay(false);choose(index+1)};
   preset.onchange=()=>{autoplay(false);choose(Number(preset.value))};
+  el('breeze').oninput=()=>{
+    autoplay(false);preset.value='manual';
+    manualWind=Number(el('breeze').value);
+    if(active())paintTime();else show(null);
+  };
   for(const control of [season,time,weather,phase])control.onchange=()=>{
+    if(control===weather)manualWind=undefined;
     autoplay(false);preset.value='manual';
     if(active()){paintTime();return}
     show(weather.value.startsWith('lightning')?5:time.value==='night'?4.9:8.55);

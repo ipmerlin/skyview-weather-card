@@ -84,7 +84,7 @@ function sample(hass,cfg,date) {
   return {a,kind,unavailable,storm,cover,p,south:lat<0,elev,az,luna,
     phase:names[Math.round(p*8)%8],
     period:elev < -6?'Ночь':elev<6?(rising?'Рассвет':'Закат'):rising&&elev<12?'Утро':'День',
-    wind:(Number(a.wind_bearing)<180?-1:1)*Math.max(speed,kind?.startsWith('windy')?7:0)};
+    wind:(Number(a.wind_bearing)<180?-1:1)*(a.wind_speed==null&&kind?.startsWith('windy')?7:Math.max(0,speed))};
 }
 
 class Skyview extends HTMLElement {
@@ -106,7 +106,7 @@ class Skyview extends HTMLElement {
     const root=this.attachShadow({mode:'open'});
     root.innerHTML=`<style>
       :host{display:block;height:100%}ha-card{position:relative;display:block;overflow:hidden;height:100%;background:#10233b;container-type:inline-size}
-      #weather{cursor:pointer;isolation:isolate;width:100%;height:100%;min-height:clamp(240px,59cqw,430px);position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;color:white;background:#12243d;padding:clamp(16px,5cqw,32px);font:500 clamp(13px,3.55cqw,19px)/1.25 system-ui;text-shadow:0 1px 5px #09193270}
+      #weather{cursor:pointer;isolation:isolate;width:100%;height:100%;min-height:var(--preview-min,clamp(240px,59cqw,430px));position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;color:white;background:#12243d;padding:clamp(16px,5cqw,32px);font:500 clamp(13px,3.55cqw,19px)/1.25 system-ui;text-shadow:0 1px 5px #09193270}
       #weather:focus-visible{outline:3px solid white;outline-offset:-4px}
       #scene,#weather:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
       #weather:before{content:'';z-index:-1;background:linear-gradient(90deg,#07172f94,transparent 70%),linear-gradient(0deg,#020f21df,transparent 29%)}
@@ -299,6 +299,7 @@ class Skyview extends HTMLElement {
     sunbeams(c,w,h,this.light,cover,t,wind);
     sceneEffects(c,w,h,this,'air');
     c.drawImage(land,0,0,w,h);
+    ripples(c,w,h,this,land);
     lightPath(c,w,h,this.light,this);
     sceneEffects(c,w,h,this,'lake');
     const blizzard=k==='blizzard', snow=k==='snowy'||blizzard, mixed=k==='snowy-rainy';
@@ -334,6 +335,7 @@ if(!customElements.get(tag)){
   customElements.define(tag,Skyview);
   (window.customCards??=[]).push({type:tag,name:'Skyview Weather Card',description:'Погода, Солнце и Луна над горным озером',preview:true});
 }
+
 
 
 

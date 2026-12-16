@@ -75,24 +75,16 @@ function lightPath(c,w,h,light,card){
   if(strength<.01)return;
   const ice=card.season==='winter',x=(direct?sun:moon).x/w*620;
   c.save();c.scale(w/620,h/365);
-  c.beginPath();
-  if(ice){
-    c.moveTo(292,305);c.lineTo(367,300);c.lineTo(390,310);
-    c.lineTo(620,327);c.lineTo(620,365);c.lineTo(370,365);c.lineTo(396,334);
-    c.lineTo(335,319);c.lineTo(250,311);
-  }else{
-    c.moveTo(134,305);c.lineTo(378,299);c.lineTo(412,306);
-    c.lineTo(620,310);c.lineTo(620,365);c.lineTo(252,365);c.lineTo(152,323);
-  }
-  c.closePath();c.clip();c.globalCompositeOperation='screen';
+  clipLake(c,ice);c.globalCompositeOperation='screen';
   const color=direct?rgb(mix([255,244,198],[255,153,53],warm)):'#b4ddff';
   const pool=c.createRadialGradient(x,310,0,x,310,78);
   pool.addColorStop(0,color);pool.addColorStop(1,'#00000000');
   c.globalAlpha=.35*strength;c.fillStyle=pool;c.fillRect(0,297,620,70);
-  const t=card.t*(1+Math.min(12,Math.abs(card.model.wind))*.12);
+  const breeze=clamp(Math.abs(card.model.wind)/12);
+  const t=breeze?card.t*(.25+breeze*2.7):0;
   for(let i=0;i<106;i++){
     const [u,v,z]=card.points[i],wave=Math.sin(i+t*(1+z*2));
-    const px=x+(u-.5)*(28+v*80)+5*wave,py=300+v*66+.8*wave;
+    const px=x+(u-.5)*(20+v*(46+95*breeze))+(1+9*breeze)*wave,py=300+v*66+(.15+1.6*breeze)*wave;
     c.globalAlpha=strength*(1-Math.abs(2*u-1))*(.48+.43*Math.cos(t*2+i));
     stroke(c,color,.6+v,px-2-z*8,py,px+2+z*8,py);
   }
