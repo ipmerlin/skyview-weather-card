@@ -66,8 +66,9 @@ function village(c,w,h,card){
   if(cabin.light===null&&enabled(card,'windows')&&elev<5){
     for(const [x,delay] of [[499,0],[532,4]]){
       const on=clamp((5-elev-delay)*.55)*clamp((t-delay)*1.6);
-      c.save();c.globalAlpha=1-on;c.fillStyle='#132031';c.fillRect(x-5,260,10,9);
-      c.globalAlpha=on*.26;flare(c,x,264,15,'#ffb044');c.restore();
+      // Add only the warm glow. The photograph already contains the panes and frames.
+      c.save();c.globalCompositeOperation='screen';
+      c.globalAlpha=on*.3;flare(c,x,264,15,'#ffb044');c.restore();
     }
   }
   const occupied=cabin.present!==false;

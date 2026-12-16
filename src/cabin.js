@@ -83,13 +83,25 @@ function cabinState(card){
     outdoor:visit?true:read(cfg.outdoor_light_entity),present:visit?true:read(cfg.presence_entity)};
 }
 function darkWindows(c,w,h,day,ice){
-  c.save();c.scale(w/1672,h/941);
-  for(const [x,y,width,height] of [[1320,665,53,33],[1418,669,35,28]]){
-    c.fillStyle=day>.55?'#283442':'#091528';
-    c.fillRect(x,y,width,height);
-    for(let i=1;i<4;i++)stroke(c,'#120f13',2,x+width*i/4,y,x+width*i/4,y+height);
-    stroke(c,'#120f13',2,x,y+height*.48,x+width,y+height*.48);
+  // Cool the amber highlights in the cached landscape, retaining the actual
+  // muntins, glass detail and slight seasonal shifts in the window outlines.
+  const sx=c.canvas.width/1672,sy=c.canvas.height/941;
+  const left=Math.floor(1310*sx),top=Math.floor(655*sy);
+  const patch=c.getImageData(left,top,Math.ceil(151*sx),Math.ceil(52*sy));
+  const pixels=patch.data;
+  for(let j=0;j<patch.height;j++)for(let i=0;i<patch.width;i++){
+    const x=(left+i+.5)/sx,y=(top+j+.5)/sy;
+    const edge=x<1390?Math.min(x-1310,1383-x,y-655,707-y):Math.min(x-1409,1461-x,y-661,705-y);
+    if(edge<=0)continue;
+    const n=(j*patch.width+i)*4,r=pixels[n],g=pixels[n+1],b=pixels[n+2];
+    const weight=clamp(edge/9)*clamp((r-b-18)/56);
+    const lum=(r*.32+g*.58+b*.1)*(.35+.16*day);
+    pixels[n]+=weight*(lum*.73-r);
+    pixels[n+1]+=weight*(lum*.96-g);
+    pixels[n+2]+=weight*(lum*1.17-b);
   }
+  c.putImageData(patch,left,top);
+  c.save();c.scale(w/1672,h/941);
   // Suppress the amber reflection baked into the original water texture.
   c.scale(1672/620,941/365);clipLake(c,ice);c.scale(620/1672,365/941);
   for(const x of [1346,1436]){

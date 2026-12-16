@@ -114,6 +114,22 @@ for(const width of [320,720]){
     await preset.selectOption(String(i));
     assert.equal(await current.evaluate(e=>e.model.unavailable),false);
   }
+  // Winter sunset used to hide the second window behind a flat dark square.
+  await preset.selectOption('2');
+  await dialog.locator('#timeChoice').selectOption('sunset');
+  const panes=await current.evaluate(async e=>{
+    await e.pic.decode();
+    const canvas=e.el('#scene'),ctx=canvas.getContext('2d');
+    return [null,false,true].map(light=>{
+      e.t=6;e.cabin.light=light;e.layers=null;e.draw();
+      const p=ctx.getImageData(Math.round(canvas.width*529/620),Math.round(canvas.height*261/365),
+        Math.max(3,Math.floor(canvas.width*6/620)),Math.max(3,Math.floor(canvas.height*6/365))).data;
+      const reds=Array.from(p).filter((_,i)=>i%4===0);
+      return {mean:reds.reduce((s,v)=>s+v,0)/reds.length,range:Math.max(...reds)-Math.min(...reds)};
+    });
+  });
+  assert(panes[0].mean>panes[1].mean+25&&panes[2].mean>panes[1].mean+25,JSON.stringify(panes));
+  assert(panes[1].range>2,JSON.stringify(panes));
   for(const [index,species] of [[31,'crows'],[32,'tits']]){
     await preset.selectOption(String(index));
     assert.deepEqual(await current.evaluate(async e=>{
