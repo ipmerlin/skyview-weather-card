@@ -26,13 +26,17 @@ function wildlifePose({id,age},ice,preview){
   const f=age/(preview?14:24);
   const returning=!crossing&&f>.5;
   const progress=crossing?f:Math.min(1,Math.min(f,1-f)/.44);
-  const x=start+((crossing?466:stop)-start)*progress;
-  // Descend from the forest, stay on the ice, then climb the opposite bank.
-  const approach=clamp((x-start)/80),climb=clamp((x-377)/89);
-  const y=287+(298+68*v-287)*Math.sin(approach*Math.PI/2)-21*climb*climb;
-  const size=.82+.18*clamp((y-287)/22);
+  // After the crossing follow the right bank toward the viewer. Accelerate
+  // in screen space as the animal gets closer, keeping the stride in scale.
+  const near=clamp((f-.62)/.38);
+  const x=crossing?start+548*f+63*near*near:start+(stop-start)*progress;
+  const approach=clamp((x-start)/80),bank=clamp((x-372)/74);
+  const y=287+(298+68*v-287)*Math.sin(approach*Math.PI/2)
+    -10*bank*bank*(3-2*bank)+66*Math.pow(near,4.6);
+  const size=.82+.18*clamp((y-287)/22)+1.55*near*near;
   return {x,y,size,returning,rest:!crossing&&progress===1,
-    fade:clamp(Math.min(f,1-f)*12),distance:x-start};
+    fade:clamp((crossing?f:Math.min(f,1-f))*12),
+    distance:crossing?548*f-37*near*near:x-start};
 }
 function winterWildlife(c,card,visit){
   const atlas=loadPlate(card,'wild');

@@ -39,7 +39,10 @@ for(let id=0;id<4;id++){
     const path=Array.from({length:25},(_,age)=>pose({age,id},ice,false));
     if(ice===1){
       assert(path.every((p,i)=>!i||p.x>path[i-1].x));
-      assert(path[24].x>404&&path[24].y<305);
+      assert(path[16].x>404&&path[16].y<305);
+      assert(path.slice(16).every(p=>p.fade===1));
+      assert(path[24].x-16*path[24].size>620&&path[24].y>350);
+      assert(path[23].size>2*path[16].size);
     }else{
       assert(path[12].rest&&path[18].returning&&path[24].x===path[0].x);
       assert(path[12].x<(ice===0?141:356-218*(1-ice)));
@@ -59,6 +62,18 @@ for(const t of [10,12,24,35.9,36]){
     cfg:{},season:'winter',surface:{ice:1},cabin:{heating:false}},'lake');
 }
 assert.deepEqual(drawn,['skaters','wild','wild','wild','skaters']);
+// The head and the tail must travel offscreen without fading in the sky.
+const stars=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+'\nstarlight',{
+  clamp:n=>Math.min(1,Math.max(0,n)),wrap:(a,b)=>a%b,loadPlate:()=>({naturalWidth:512}),disc(){},stroke(){},flare(){}
+});
+for(const preview of [false,true]){
+  const frames=[];
+  const ctx={save(){},restore(){},translate(x){this.x=x},rotate(){},drawImage(){frames.push([this.x,this.globalAlpha])},
+    createRadialGradient(){return this.createLinearGradient()},createLinearGradient(){return {addColorStop(){}}},stroke(){},beginPath(){},moveTo(){},quadraticCurveTo(){},lineTo(){},closePath(){},fill(){}};
+  for(let i=0;i<=100;i++)stars(ctx,(preview?0:15)+(preview?14.5:24)*i/100,Array(32).fill([0,0,0]),preview,{});
+  assert(frames[0][0]>660&&frames.at(-1)[0]<-170);
+  assert(frames.every(([x,alpha],i)=>alpha===1&&(!i||x<frames[i-1][0])));
+}
 const oldWinter={...first,ice:.78};
 assert.equal(surface(oldWinter,1000,true,-5,0).ice,1);
 assert.equal(surface(null,0,true,-15,0).ice,1);

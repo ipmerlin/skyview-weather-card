@@ -328,7 +328,10 @@ class Skyview extends HTMLElement {
     sceneEffects(c,w,h,this,'air');
     const flash=storm?lightning(c,w,h,this):0;
     c.drawImage(land,0,0,w,h);
-    if(this.cfg.effects!==false)vegetation(c,w,h,this);
+    if(this.cfg.effects!==false){
+      if(this.season==='winter'&&!this.model.unavailable)avalanche(c,w,h,this);
+      vegetation(c,w,h,this);
+    }
     if(this.festive)holidayTree(c,w,h,this);
     ripples(c,w,h,this,land);
     lightPath(c,w,h,this.light,this);

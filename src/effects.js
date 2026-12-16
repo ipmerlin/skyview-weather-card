@@ -29,13 +29,14 @@ function starlight(c,t,points,preview,card){
   for(const comet of [true,false]){
     const period=comet?(preview?15:163):(preview?4:27);
     const age=t-(comet?(preview?0:15):(preview?1:4));
-    const f=wrap(age,period)/(comet?13:.95);
+    const f=wrap(age,period)/(comet?(preview?14.5:24):.95);
     if(age<0||f>1)continue;
     const seed=points[Math.floor(age/period)%points.length][0];
     c.save();
-    c.globalAlpha=clamp(Math.min(f,1-f)*(comet?7:4));
-    c.translate(comet?620-445*f:350+230*seed-190*f,comet?28+86*f:4+28*seed+123*f);
-    c.rotate(comet?-.19:-.57);
+    // Let the entire 190 px comet texture clear both edges at full brightness.
+    c.globalAlpha=comet?1:clamp(Math.min(f,1-f)*4);
+    c.translate(comet?668-852*f:350+230*seed-190*f,comet?23+123*f:4+28*seed+123*f);
+    c.rotate(comet?-.143:-.57);
     if(comet){
       const texture=loadPlate(card,'comet');
       if(texture.naturalWidth){
@@ -295,6 +296,7 @@ function sceneEffects(c,w,h,card,layer){
       c.ellipse(x*620/w,y*365/h,r*620/w,r*365/h,0,0,tau);
       c.clip('evenodd');
     }
+    if(winter)aurora(c,card);
     starlight(c,t,card.points,preview,card);
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
