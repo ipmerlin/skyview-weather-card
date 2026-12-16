@@ -45,15 +45,26 @@ dialog select{display:block;width:100%;margin-top:4px;color:#fff;font-size:14px;
 dialog #preset{flex:1;margin:0;font-weight:600}
 dialog #back{background:#a6e2ff;color:#092341;font-weight:650;flex:1}
 dialog #auto[aria-pressed=true]{background:#325775}
+dialog #cycle{font-size:13px;border-color:#76d3ff70;color:#bcecff}
+dialog #timeline:not([hidden]){display:flex;align-items:center;gap:8px}
+dialog #timeline:not([hidden])+.row{display:none}
+dialog #seek{flex:1;min-width:0;accent-color:#9ae1ff}
+dialog #clock{font-variant-numeric:tabular-nums}
+dialog #play{min-width:44px}
 @media(max-width:390px){dialog .controls{padding:8px;gap:6px}dialog .pair{gap:6px}dialog header{padding:2px 10px 2px 15px}dialog select{margin-top:2px}dialog select,dialog button{font-size:13px;padding:0 5px}dialog .row{gap:5px}}
 `;
 function openDemo(host){
   if(host.el('dialog'))return;
   const dialog=document.createElement('dialog');
   dialog.setAttribute('aria-label','Демонстрация погоды');
-  dialog.innerHTML=`<header><strong>Демо погоды</strong><button id="close" class="icon" aria-label="Закрыть">×</button></header>
+  dialog.innerHTML=`<header><strong>Демо погоды</strong><button id="cycle" aria-pressed="false">Сутки за 60 с</button><button id="close" class="icon" aria-label="Закрыть">×</button></header>
     <div id="preview" inert></div>
     <div class="controls">
+      <div id="timeline" hidden>
+        <button id="play" aria-label="Пауза">Ⅱ</button>
+        <input id="seek" type="range" min="0" max="1440" step="1" value="0" aria-label="Солнечное время">
+        <output id="clock" for="seek">00:00</output>
+      </div>
       <div class="row"><button id="prev" class="icon" aria-label="Предыдущая сцена">‹</button>
         <select id="preset" aria-label="Готовая сцена"></select>
         <button id="next" class="icon" aria-label="Следующая сцена">›</button></div>
@@ -83,22 +94,24 @@ function openDemo(host){
   preview.setConfig({entity:'weather.preview',name:'Демо',preview_effects:true});
   el('preview').append(preview);
   let index=0,interval;
-  function show(start){
-    const [,elevation,azimuth]=times[time.value],night=time.value==='night';
+  function show(start,position){
+    const [,elevation,azimuth]=position??times[time.value],night=elevation<0;
     const state=weather.value==='clear'?(night?'clear-night':'sunny'):weather.value;
     const wind_speed=({windy:13,'windy-variant':10,blizzard:17,pouring:8,'lightning-rainy':9,fog:0.6})[state]??2;
     const cloud_coverage=({sunny:0,'clear-night':0,windy:14,partlycloudy:38,'windy-variant':67,fog:75})[state]??98;
+    const cooling=position?3+3*Math.cos((minutes-180)*tau/1440):(night?6:0);
     const temperature=({snowy:-5,blizzard:-13,'snowy-rainy':1,hail:6})[state]??
-      ({spring:14,summer:25,autumn:10,winter:-6}[season.value]-(night?6:0));
-    preview.t=start;
+      ({spring:14,summer:25,autumn:10,winter:-6}[season.value]-cooling);
+    if(start!=null)preview.t=start;
     preview.hass={config:host.ha.config,states:{
       'weather.preview':{state,attributes:{temperature,temperature_unit:'°C',humidity:Math.round(52+cloud_coverage*.42),wind_speed,wind_speed_unit:'m/s',cloud_coverage}},
-      'sun.sun':{attributes:{elevation,azimuth,rising:azimuth<180}},
+      'sun.sun':{attributes:{elevation,azimuth,rising:position?minutes<720:azimuth<180}},
       'sensor.season':{state:season.value},
       'sensor.moon_phase':{state:phases[Number(phase.value)]}
     }};
   }
   function choose(i){
+    endCycle();
     index=wrap(i,sceneList.length);preset.value=String(index);
     const [,s,t,k,start,p]=sceneList[index];
     season.value=s;time.value=t;weather.value=k;phase.value=String(p);
@@ -110,15 +123,77 @@ function openDemo(host){
     el('auto').textContent=on?'Ⅱ Пауза':'▶ Автопоказ';
     el('auto').setAttribute('aria-pressed',String(on));
   }
-  el('auto').onclick=()=>autoplay(!interval);
+  let minutes=0,playing=false,cycleFrame,previous,lastUpdate;
+  const active=()=>!el('timeline').hidden;
+  function paintTime(){
+    const total=Math.floor(minutes);
+    const label=[Math.floor(total/60),total%60].map(n=>String(n).padStart(2,'0')).join(':');
+    el('clock').textContent=label;el('seek').value=String(total);
+    el('seek').setAttribute('aria-valuetext',label);
+    const {latitude:lat,longitude:lon}=host.ha.config;
+    // Local solar time on a representative day of the selected season.
+    const month=({winter:0,spring:3,summer:6,autumn:9}[season.value]+(lat<0?6:0))%12;
+    const date=new Date(Date.UTC(new Date().getUTCFullYear(),month,15,12)-lon*240000);
+    const noon=astro.getTimes(date,lat,lon).solarNoon.getTime();
+    const sun=astro.getPosition(new Date(noon+(minutes-720)*60000),lat,lon);
+    const elevation=sun.altitude*360/tau;
+    const lag=Number(phase.value)/8;
+    const angle=(minutes/1440-.5-lag)*tau;
+    const tilt=lat*tau/360;
+    // Approximate lunar declination from the solar declination and demo phase.
+    const decl=Math.asin(Math.sin(sun.altitude)*Math.sin(tilt)-Math.cos(sun.altitude)*Math.cos(tilt)*Math.cos(sun.azimuth))*Math.cos(lag*tau);
+    preview.cycleMoon={
+      altitude:Math.asin(Math.sin(tilt)*Math.sin(decl)+Math.cos(tilt)*Math.cos(decl)*Math.cos(angle)),
+      azimuth:Math.atan2(Math.sin(angle),Math.sin(tilt)*Math.cos(angle)-Math.cos(tilt)*Math.tan(decl))
+    };
+    time.value=elevation< -6?'night':elevation<6?(minutes<720?'dawn':'sunset'):minutes<720&&elevation<12?'morning':'day';
+    show(null,[null,elevation,sun.azimuth*360/tau+180]);
+  }
+  function tick(now){
+    if(!playing)return;
+    if(previous!=null)minutes=Math.min(1440,minutes+(now-previous)*1440/60000);
+    previous=now;
+    if(now-lastUpdate>=80||minutes===1440){paintTime();lastUpdate=now}
+    if(minutes>=1440)setPlaying(false);
+    else cycleFrame=requestAnimationFrame(tick);
+  }
+  function setPlaying(on){
+    cancelAnimationFrame(cycleFrame);playing=on;
+    el('play').textContent=on?'Ⅱ':'▶';
+    el('play').setAttribute('aria-label',on?'Пауза':'Продолжить');
+    previous=null;lastUpdate=0;
+    if(on){
+      if(minutes>=1440)minutes=0;
+      cycleFrame=requestAnimationFrame(tick);
+    }
+  }
+  function endCycle(){
+    setPlaying(false);preview.cycleMoon=null;time.disabled=false;
+    el('timeline').hidden=true;el('cycle').textContent='Сутки за 60 с';
+    el('cycle').setAttribute('aria-pressed','false');
+  }
+  el('cycle').onclick=()=>{
+    if(active()){endCycle();show(4);return}
+    autoplay(false);preset.value='manual';minutes=0;time.disabled=true;
+    el('timeline').hidden=false;el('cycle').textContent='К сценам';
+    el('cycle').setAttribute('aria-pressed','true');
+    paintTime();setPlaying(true);
+  };
+  el('play').onclick=()=>setPlaying(!playing);
+  el('seek').oninput=()=>{setPlaying(false);minutes=Number(el('seek').value);paintTime()};
+  const visibility=()=>{previous=null};
+  document.addEventListener('visibilitychange',visibility);
+  el('auto').onclick=()=>{if(active())choose(index);autoplay(!interval)};
   el('prev').onclick=()=>{autoplay(false);choose(index-1)};
   el('next').onclick=()=>{autoplay(false);choose(index+1)};
   preset.onchange=()=>{autoplay(false);choose(Number(preset.value))};
   for(const control of [season,time,weather,phase])control.onchange=()=>{
     autoplay(false);preset.value='manual';
+    if(active()){paintTime();return}
     show(weather.value.startsWith('lightning')?5:time.value==='night'?4.9:8.55);
   };
   function close(){
+    document.removeEventListener('visibilitychange',visibility);endCycle();
     autoplay(false);
     if(dialog.open)dialog.close();
     dialog.remove();host.closeDemo=null;host.run();

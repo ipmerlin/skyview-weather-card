@@ -110,6 +110,9 @@ class Skyview extends HTMLElement {
       #weather:focus-visible{outline:3px solid white;outline-offset:-4px}
       #scene,#weather:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
       #weather:before{content:'';z-index:-1;background:linear-gradient(90deg,#07172f94,transparent 70%),linear-gradient(0deg,#020f21df,transparent 29%)}
+      #weather.right{align-items:flex-end;text-align:right}
+      #weather.right:before{transform:scaleX(-1)}
+      #weather.right+#demoOpen{left:9px;right:auto}
       #temp{font-size:clamp(49px,15cqw,106px);font-weight:350;letter-spacing:-.055em;line-height:1.04;margin:2.5cqw 0 1cqw}
       #title{font-weight:600;letter-spacing:.015em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
       footer,span{display:flex;align-items:center;gap:6px}
@@ -169,7 +172,7 @@ class Skyview extends HTMLElement {
     }
     this.layers=null; const m=this.model=sample(this.ha,this.cfg,now);
     if(this.isPreview){
-      m.luna={altitude:m.elev<0 ? .72 : -1,azimuth:-.5};
+      m.luna=this.cycleMoon??{altitude:m.elev<0 ? .72 : -1,azimuth:-.5};
     }
     const a=m.unavailable?{}:m.a;
     this.el('#title').textContent=[this.cfg.name??'Дом',m.period].filter(Boolean).join('  ·  ');
@@ -198,31 +201,35 @@ class Skyview extends HTMLElement {
   };
   backdrop(w,h,d){
     const {elev,az,luna,p,south,cover,storm}=this.model;
-    const day=clamp((elev+9)/21), glow=clamp(1-Math.abs(elev)/10)*(1-cover*.8);
-    const make=()=>{
-      const c=document.createElement('canvas');
-      c.width=w*d;c.height=h*d;
-      const ctx=c.getContext('2d');ctx.scale(d,d);return ctx;
+    const light=this.light=lighting(this.model,this.ha.config.latitude,w,h);
+    const {day,warm:glow}=light;
+    const source=elev>=-1?light.sun:p>0?light.moon:null;
+    this.el('#weather').classList.toggle('right',!!source&&source.alt>=-1&&cover<.95&&source.x<w*.42);
+    const make=(key,width=w*d,height=h*d,scale=d)=>{
+      const c=this.buffers[key]??=document.createElement('canvas');
+      if(c.width!==Math.floor(width)||c.height!==Math.floor(height)){
+        c.width=width;c.height=height;
+      }
+      const ctx=c.getContext('2d');
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+      ctx.clearRect(0,0,c.width,c.height);ctx.scale(scale,scale);return ctx;
     };
-    const sky=make(), land=make();
+    this.buffers??={};
+    const sky=make('sky'),land=make('land');
     const shade=(night,noon,dusk)=>mix(mix(night,noon,day),dusk,glow);
     const gradient=sky.createLinearGradient(0,0,0,h*.66);
     gradient.addColorStop(0,rgb(mix(shade([6,14,40],[19,111,194],[60,68,124]),shade([19,31,53],[88,109,133],[81,83,103]),cover)));
     gradient.addColorStop(.63,rgb(shade([24,49,89],[137,209,249],[255,144,90])));
     gradient.addColorStop(1,rgb(shade([62,94,134],[243,250,255],[255,222,140])));
     sky.fillStyle=gradient;sky.fillRect(0,0,w,h);
-    if(day<.55&&cover<.85) for(const [x,y,z] of this.points) disc(sky,x*w,y*h*.64,z*.9,'rgba(255,255,255,'+(.85-day)+')');
+    if(elev<0&&cover<.85) for(const [x,y,z] of this.points) disc(sky,x*w,y*h*.64,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9))+')');
     this.moonDisk=null;
-    const body=(bearing,alt,isMoon)=>{
+    const body=({x,y,alt},isMoon)=>{
       if(alt< -1)return;
-      const x=w*(.73+.19*Math.sin((bearing-180)*tau/360)*(south?-1:1));
-      const y=h*(.48-.32*Math.sqrt(clamp(alt/65)));
       const r=Math.min(w,h)*(isMoon?.061:.054);
-      if(isMoon&&elev>=-1){
-        const sunX=w*(.73+.19*Math.sin((az-180)*tau/360)*(south?-1:1));
-        const sunY=h*(.48-.32*Math.sqrt(clamp(elev/65)));
-        if(Math.hypot(sunX-x,sunY-y)<2.2*r)return;
-      }
+      if(isMoon&&elev>=-1&&Math.hypot(light.sun.x-x,light.sun.y-y)<2.2*r)return;
+      sky.globalAlpha*=clamp((alt+1)/2);
       const halo=sky.createRadialGradient(x,y,0,x,y,r*7);
       halo.addColorStop(0,isMoon?'#c5deff77':'#fffde5');
       halo.addColorStop(.18,isMoon?'#afccfe35':'#fff4c995');
@@ -233,10 +240,10 @@ class Skyview extends HTMLElement {
     };
     if(p!==0&&cover<.95){
       sky.globalAlpha=1-day*.72;
-      body(luna.azimuth*360/tau+180,luna.altitude*360/tau,true);
+      body(light.moon,true);
       sky.globalAlpha=1;
     }
-    if(cover<.95) body(az,elev,false);
+    if(cover<.95) body(light.sun,false);
     if(this.pic.naturalWidth){
       land.drawImage(this.pic,0,0,w,h);
       land.globalCompositeOperation='source-atop';
@@ -244,6 +251,7 @@ class Skyview extends HTMLElement {
       land.fillRect(0,0,w,h);
       land.fillStyle='rgba(245,121,59,'+glow*.23+')';
       land.fillRect(0,0,w,h);
+      shadeTerrain(land,w,h,light);
       land.globalCompositeOperation='lighter';
       land.globalAlpha=.85*(1-day);
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
@@ -258,8 +266,8 @@ class Skyview extends HTMLElement {
         land.restore();
       }
     }
-    const cloud=make();
-    cloud.canvas.width=768;cloud.canvas.height=256;
+    const cloud=make('cloud',768,256,1);
+
     cloud.drawImage(clouds(),0,0);
     cloud.globalCompositeOperation='source-atop';
     cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)+.25*cover+(storm?.24:0))+')';
@@ -272,7 +280,8 @@ class Skyview extends HTMLElement {
     if(!w||!h)return;
     const d=Math.min(devicePixelRatio,2);
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
-      canvas.width=w*d;canvas.height=h*d;this.backdrop(w,h,d);
+      if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
+      this.backdrop(w,h,d);
     }
     const c=canvas.getContext('2d'), {sky,cloud,land}=this.layers;
     const {wind,kind:k,storm,cover,elev}=this.model,t=this.t;
@@ -287,8 +296,10 @@ class Skyview extends HTMLElement {
       c.drawImage(cloud,x,-i*h*.09,span,h*.8);
     }
     c.globalAlpha=1;
+    sunbeams(c,w,h,this.light,cover,t,wind);
     sceneEffects(c,w,h,this,'air');
     c.drawImage(land,0,0,w,h);
+    lightPath(c,w,h,this.light,this);
     sceneEffects(c,w,h,this,'lake');
     const blizzard=k==='blizzard', snow=k==='snowy'||blizzard, mixed=k==='snowy-rainy';
     const rain=['rainy','pouring','lightning-rainy'].includes(k);
@@ -323,6 +334,7 @@ if(!customElements.get(tag)){
   customElements.define(tag,Skyview);
   (window.customCards??=[]).push({type:tag,name:'Skyview Weather Card',description:'Погода, Солнце и Луна над горным озером',preview:true});
 }
+
 
 
 
