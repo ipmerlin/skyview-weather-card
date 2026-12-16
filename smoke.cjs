@@ -62,6 +62,16 @@ for(const width of [720,320]){
   }
 }
 await p.emulateMedia({reducedMotion:'no-preference'});
+const demoButton=card.locator('#demoOpen');
+await card.evaluate(e=>e.setConfig({entity:'weather.home'}));
+assert(await demoButton.isHidden());
+await card.evaluate(e=>e.setConfig({demo:true}));
+await demoButton.click();
+await p.locator('dialog #auto').click();
+await card.evaluate(e=>e.setConfig({demo:false}));
+assert(await demoButton.isHidden());
+assert.equal(await p.locator('dialog').count(),0);
+await card.evaluate(e=>e.setConfig({demo:true}));
 for(const width of [320,720]){
   await p.setViewportSize({width,height:width===320?568:840});
   await card.locator('#demoOpen').click();

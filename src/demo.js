@@ -79,7 +79,6 @@ function openDemo(host){
   names.forEach((name,i)=>phase.add(new Option(name,i)));
   const preview=document.createElement(tag);
   preview.isPreview=true;
-  preview.el('#demoOpen').hidden=true;
   preview.el('#weather').tabIndex=-1;
   preview.setConfig({entity:'weather.preview',name:'Демо',preview_effects:true});
   el('preview').append(preview);

@@ -93,6 +93,10 @@ class Skyview extends HTMLElement {
   }
   setConfig(config){
     this.cfg={entity:'weather.home',sun_entity:'sun.sun',moon_entity:'sensor.moon_phase',season_entity:'sensor.season',blizzard_speed:10,...config};
+    const showDemo=this.cfg.demo===true&&!this.isPreview;
+    this.el('#demoOpen').hidden=!showDemo;
+    this.el('#title').style.maxWidth=showDemo?'calc(100% - 78px)':'100%';
+    if(!showDemo)this.closeDemo?.();
     this.refresh();
   }
   getCardSize(){return 5}
@@ -107,7 +111,7 @@ class Skyview extends HTMLElement {
       #scene,#weather:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
       #weather:before{content:'';z-index:-1;background:linear-gradient(90deg,#07172f94,transparent 70%),linear-gradient(0deg,#020f21df,transparent 29%)}
       #temp{font-size:clamp(49px,15cqw,106px);font-weight:350;letter-spacing:-.055em;line-height:1.04;margin:2.5cqw 0 1cqw}
-      #title{font-weight:600;letter-spacing:.015em;overflow:hidden;white-space:nowrap;max-width:calc(100% - 78px);text-overflow:ellipsis}
+      #title{font-weight:600;letter-spacing:.015em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
       footer,span{display:flex;align-items:center;gap:6px}
       footer{margin-top:auto;padding-top:20px;gap:4cqw;width:100%;flex-wrap:wrap;font-size:clamp(12px,3cqw,17px)}
       svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#phase{margin-left:auto}
@@ -117,11 +121,11 @@ class Skyview extends HTMLElement {
       <footer><span><svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0Q19 11 12 2Z"/></svg><b id="humidity"></b></span>
       <span><svg viewBox="0 0 24 24"><path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h10a3 3 0 1 1-3 3"/></svg><b id="speed"></b></span>
       <span id="phase"><canvas width="48" height="48" style="width:22px;height:22px"></canvas><b></b></span></footer>
-    </button><button type="button" id="demoOpen" aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button></ha-card>`;
+    </button><button type="button" id="demoOpen" hidden aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button></ha-card>`;
     this.el=sel=>root.querySelector(sel);
     this.el('#demoOpen').onclick=e=>{
       e.stopPropagation();
-      if(this.ha&&this.cfg&&!this.isPreview)openDemo(this);
+      if(this.ha&&this.cfg?.demo===true&&!this.isPreview)openDemo(this);
     };
     this.el('#weather').onclick=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:this.cfg.entity},bubbles:true,composed:true}));
     this.pic=new Image();
