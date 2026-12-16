@@ -115,6 +115,7 @@ class Skyview extends HTMLElement {
   }
   setConfig(config){
     this.cfg={entity:'weather.home',sun_entity:'sun.sun',moon_entity:'sensor.moon_phase',season_entity:'sensor.season',blizzard_speed:10,...config};
+    this.airTraffic=null;this.flightBanner=null;
     const showDemo=this.cfg.demo===true&&!this.isPreview;
     this.el('#demoOpen').hidden=!showDemo;
     this.el('#title').style.maxWidth=showDemo?'calc(100% - 78px)':'100%';
@@ -141,18 +142,18 @@ class Skyview extends HTMLElement {
       footer{margin-top:auto;padding-top:20px;gap:4cqw;width:100%;flex-wrap:wrap;font-size:clamp(12px,3cqw,17px)}
       svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#phase{margin-left:auto}
       @container(max-width:370px){#phase b{display:none}}b{font-weight:inherit}
-      ${demoCSS}${forecastCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
+      ${demoCSS}${forecastCSS}${radarCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
       <div id="title"></div><div id="temp"></div><div id="condition"></div>
       <footer><span><svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0Q19 11 12 2Z"/></svg><b id="humidity"></b></span>
       <span><svg viewBox="0 0 24 24"><path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h10a3 3 0 1 1-3 3"/></svg><b id="speed"></b></span>
       <span id="phase"><canvas width="48" height="48" style="width:22px;height:22px"></canvas><b></b></span></footer>
-    </button><button type="button" id="demoOpen" hidden aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button></ha-card>`;
+    </button><button type="button" id="demoOpen" hidden aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button><a id="flight" target="_blank" rel="noopener noreferrer" hidden><strong></strong><span></span><small></small></a></ha-card>`;
     this.el=sel=>root.querySelector(sel);
     this.el('#demoOpen').onclick=e=>{
       e.stopPropagation();
       if(this.ha&&this.cfg?.demo===true&&!this.isPreview)openDemo(this);
     };
-    this.el('#weather').onclick=()=>{if(!this.isPreview)hourlyForecast(this)};
+    this.el('#weather').onclick=e=>{if(!this.isPreview&&!openAircraft(this,e))hourlyForecast(this)};
     this.pic=new Image();
     this.motion=matchMedia('(prefers-reduced-motion: reduce)');
     this.watch=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.run()});
@@ -165,10 +166,14 @@ class Skyview extends HTMLElement {
     document.addEventListener('visibilitychange',this.run);
     this.motion.addEventListener('change',this.run);
     this.timer=setInterval(()=>this.refresh(),30000);
+    this.radarTimer=setInterval(()=>{
+      if(this.visible&&!document.hidden&&!this.closeDemo&&!this.closeForecast&&this.model&&
+        (this.motion.matches||this.cfg.animate===false)&&radarMode(this)!=='decorative')this.draw();
+    },2000);
     this.refresh();
   }
   disconnectedCallback(){
-    this.closeForecast?.();this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);
+    this.closeForecast?.();this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);clearInterval(this.radarTimer);
     document.removeEventListener('visibilitychange',this.run);
     this.motion.removeEventListener('change',this.run);
     cancelAnimationFrame(this.frame);
@@ -176,6 +181,7 @@ class Skyview extends HTMLElement {
   set hass(value){
     const c=this.cfg, old=this.ha;
     this.ha=value;
+    if(c&&old&&radarMode(this)!=='decorative'&&old.states[c.flight_entity||radarEntity]!==value.states[c.flight_entity||radarEntity]&&this.visible)this.draw();
     if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity,...(c.home_integration===true?[c.light_entity,c.heating_entity,c.outdoor_light_entity,c.presence_entity]:[])].some(k=>old.states[k]!==value.states[k]))) this.refresh();
   }
   refresh(){
@@ -336,6 +342,7 @@ class Skyview extends HTMLElement {
     const {wind,kind:k,storm,cover,elev}=this.model,t=this.t;
     c.setTransform(d,0,0,d,0,0);
     c.drawImage(sky,0,0,w,h);
+    updateTraffic(this);
     this.auroraStrength=0;
     sceneEffects(c,w,h,this,'sky');
     const drift=wind*1.6+Math.sign(wind||1)*1.8;

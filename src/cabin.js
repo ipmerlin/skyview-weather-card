@@ -33,6 +33,17 @@ class SkyviewEditor extends HTMLElement {
         entity('presence_entity','Присутствие на даче · автомобиль',['person','device_tracker','zone','group','binary_sensor','input_boolean']),
         entity('heating_entity','Отопление · дым из трубы',['climate','switch','input_boolean','binary_sensor'])
       ]:[]),
+      {name:'flight_mode',label:'Пролёты',selector:{select:{mode:'dropdown',options:[
+        {value:'decorative',label:'Декоративные'},{value:'live',label:'Только Flightradar24'},
+        {value:'mixed',label:'Смешанные'}]}}},
+      ...(['mixed','live'].includes(config.flight_mode)?[
+        entity('flight_entity','Flightradar24 · Рейсы в зоне','sensor'),
+        {name:'view_azimuth',label:'Вид из окна · 0° С, 90° В, 180° Ю, 270° З',selector:{number:{min:0,max:359,step:1,mode:'box'}}},
+        {name:'flight_radius',label:'Радиус, км',selector:{number:{min:1,max:200,step:1,mode:'box'}}},
+        {name:'flight_limit',label:'Максимум воздушных судов',selector:{number:{min:1,max:10,step:1,mode:'box'}}},
+        toggle('flight_front_only','Только со стороны окна'),
+        toggle('flight_info','Показывать данные рейса')
+      ]:[]),
       toggle('animate','Анимация'),toggle('effects','Дополнительные эффекты'),
       toggle('hourly','Почасовой прогноз по нажатию'),
       toggle('smooth_weather','Плавная смена погоды'),toggle('eco','Экономия ресурсов'),
@@ -44,7 +55,8 @@ class SkyviewEditor extends HTMLElement {
       ...(config.timing_settings?Object.keys(intervals).map(key=>({name:key+'_interval',label:options[key]+' · интервал, с',
         selector:{number:{min:key==='aurora'?45:key==='swans'?40:30,max:3600,step:1,mode:'box'}}})):[])
     ];
-    this.form.data={hourly:true,smooth_weather:true,eco:false,
+    this.form.data={flight_mode:'decorative',flight_entity:radarEntity,view_azimuth:90,flight_radius:15,flight_limit:3,flight_info:true,flight_front_only:false,
+      hourly:true,smooth_weather:true,eco:false,
       ...(config.detail_settings?Object.fromEntries(Object.keys(options).map(k=>['show_'+k,true])):{}),
       ...(config.timing_settings?Object.fromEntries(Object.entries(intervals).map(([k,v])=>[k+'_interval',v])):{}),
       animate:true,effects:true,home_integration:false,demo:false,...config};

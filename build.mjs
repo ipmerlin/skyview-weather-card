@@ -24,6 +24,7 @@ ${read('forecast.js')}
 ${read('cabin.js')}
 ${read('light.js')}
 ${read('effects.js')}
+${read('radar.js')}
 ${read('aircraft.js')}
 ${read('shore.js')}
 ${read('wildlife.js')}

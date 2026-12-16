@@ -34,17 +34,24 @@ function rotor(c,x,y,r,tilt,phase,blades){
 }
 
 function flyBy(c,card,layer){
+  const mode=radarMode(card),live=card.liveFlights||[];
+  for(const flight of live){
+    if((flight.helicopter||flight.alt<1500)===(layer==='air'))drawAircraft(c,card,flight);
+  }
+  if(mode==='live'||(mode==='mixed'&&live.length>=radarLimit(card.cfg)))return;
   const flight=flightAt(card);
-  if(!flight||flight.helicopter!==(layer==='air'))return;
+  if(flight&&flight.helicopter===(layer==='air'))drawAircraft(c,card,flight);
+}
+function drawAircraft(c,card,flight){
   const {x,y,direction,age,helicopter}=flight;
   const image=loadPlate(card,'aircraft');
   if(!image.naturalWidth)return;
   const k=image.naturalWidth/1254,day=card.light.day;
   c.save();c.translate(x,y);c.scale(direction,1);
-  c.rotate(helicopter?.025+.018*Math.sin(age*1.5):-.056);
-  const scale=helicopter?1+.13*Math.sin(age*.17):1;
+  c.rotate(flight.pitch??(helicopter?.025+.018*Math.sin(age*1.5):-.056));
+  const scale=flight.scale??(helicopter?1+.13*Math.sin(age*.17):1);
   c.scale(scale,scale);
-  if(!helicopter&&day>.35){
+  if(!helicopter&&day>.35&&flight.trail!==false){
     const trail=c.createLinearGradient(-18,0,-184,0);
     trail.addColorStop(0,'#ffffffe0');trail.addColorStop(1,'#e1f3ff00');
     c.globalAlpha=day*.65;
@@ -68,6 +75,8 @@ function flyBy(c,card,layer){
     flare(c,a,b,4,'#ff4534');disc(c,a,b,.85,'#ff5337');
   }
   if(day<.55){
+    const nav=direction>0?'#62ffab':'#ff574a';
+    flare(c,1,4,3.8,nav);disc(c,1,4,.72,nav);
     flare(c,19,0,4,'#fff2c0');disc(c,19,0,.8,'#fff6de');
   }
   c.restore();

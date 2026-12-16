@@ -778,6 +778,17 @@ class SkyviewEditor extends HTMLElement {
         entity('presence_entity','Присутствие на даче · автомобиль',['person','device_tracker','zone','group','binary_sensor','input_boolean']),
         entity('heating_entity','Отопление · дым из трубы',['climate','switch','input_boolean','binary_sensor'])
       ]:[]),
+      {name:'flight_mode',label:'Пролёты',selector:{select:{mode:'dropdown',options:[
+        {value:'decorative',label:'Декоративные'},{value:'live',label:'Только Flightradar24'},
+        {value:'mixed',label:'Смешанные'}]}}},
+      ...(['mixed','live'].includes(config.flight_mode)?[
+        entity('flight_entity','Flightradar24 · Рейсы в зоне','sensor'),
+        {name:'view_azimuth',label:'Вид из окна · 0° С, 90° В, 180° Ю, 270° З',selector:{number:{min:0,max:359,step:1,mode:'box'}}},
+        {name:'flight_radius',label:'Радиус, км',selector:{number:{min:1,max:200,step:1,mode:'box'}}},
+        {name:'flight_limit',label:'Максимум воздушных судов',selector:{number:{min:1,max:10,step:1,mode:'box'}}},
+        toggle('flight_front_only','Только со стороны окна'),
+        toggle('flight_info','Показывать данные рейса')
+      ]:[]),
       toggle('animate','Анимация'),toggle('effects','Дополнительные эффекты'),
       toggle('hourly','Почасовой прогноз по нажатию'),
       toggle('smooth_weather','Плавная смена погоды'),toggle('eco','Экономия ресурсов'),
@@ -789,7 +800,8 @@ class SkyviewEditor extends HTMLElement {
       ...(config.timing_settings?Object.keys(intervals).map(key=>({name:key+'_interval',label:options[key]+' · интервал, с',
         selector:{number:{min:key==='aurora'?45:key==='swans'?40:30,max:3600,step:1,mode:'box'}}})):[])
     ];
-    this.form.data={hourly:true,smooth_weather:true,eco:false,
+    this.form.data={flight_mode:'decorative',flight_entity:radarEntity,view_azimuth:90,flight_radius:15,flight_limit:3,flight_info:true,flight_front_only:false,
+      hourly:true,smooth_weather:true,eco:false,
       ...(config.detail_settings?Object.fromEntries(Object.keys(options).map(k=>['show_'+k,true])):{}),
       ...(config.timing_settings?Object.fromEntries(Object.entries(intervals).map(([k,v])=>[k+'_interval',v])):{}),
       animate:true,effects:true,home_integration:false,demo:false,...config};
@@ -1256,6 +1268,125 @@ function sceneEffects(c,w,h,card,layer){
 
 
 
+// FR24 "Current in area" fixes use degrees, feet and knots. Keep all
+// positions in kilometres east/north of HA until projecting the scene.
+const radarEntity='sensor.flightradar24_current_in_area';
+const radarCSS=`
+#flight{position:absolute;z-index:2;right:3%;bottom:20%;width:min(50%,245px);box-sizing:border-box;padding:8px 10px;border:1px solid #ffffff36;border-radius:12px;background:#071e36d9;color:#fff;text-decoration:none;font:500 clamp(10px,2.4cqw,14px)/1.4 system-ui;box-shadow:0 3px 15px #09152835}
+#weather.right~#flight{left:3%;right:auto}
+#flight>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flight small{color:#c3e9ff;font-size:.94em}
+#flight:hover,#flight:focus-visible{background:#12375a;outline:1px solid #b1dbff}
+`;
+function radarMode(card){
+  return !card.isPreview&&['live','mixed'].includes(card.cfg.flight_mode)?card.cfg.flight_mode:'decorative';
+}
+function radarNumber(value){
+  return value==null||String(value).trim()===''?NaN:Number(value);
+}
+function radarLimit(cfg){
+  return Math.max(1,Math.min(10,Math.floor(+cfg.flight_limit||3)));
+}
+function radarURL(f){
+  const code=String(f.callsign||f.flight_number||'').trim().replace(/\s/g,'');
+  const id=String(f.id||'');
+  if(/^[a-z0-9_-]{1,16}$/i.test(code))return 'https://www.flightradar24.com/'+code+(/^[a-f0-9]{5,16}$/i.test(id)?'/'+id:'');
+  return /^[a-f0-9]{5,16}$/i.test(id)?'https://www.flightradar24.com/'+id:null;
+}
+function radarPosition(f,now){
+  const dt=Math.max(0,Math.min(50,(now-f.stamp)/1000));
+  const residual=1-clamp((now-f.received)/4500);
+  return [f.e+f.ve*dt+f.de*residual**2,f.n+f.vn*dt+f.dn*residual**2];
+}
+function readRadar(card,now){
+  const {ha,cfg}=card;
+  const sensor=ha.states[cfg.flight_entity||radarEntity];
+  const fixes=sensor?.attributes?.flights;
+  const lat=radarNumber(ha.config.latitude),lon=radarNumber(ha.config.longitude);
+  const old=card.airTraffic||new Map(),next=new Map();
+  card.airTraffic=next;card.lastRadar=sensor;
+  if(!Array.isArray(fixes)||['unavailable','unknown'].includes(sensor.state)||!Number.isFinite(lat+lon))return;
+  const stamp=Date.parse(sensor.last_updated||sensor.last_changed);
+  if(!Number.isFinite(stamp)||now-stamp>90000||stamp-now>60000)return;
+  for(const f of fixes){
+    if(!f||Number(f.on_ground)===1||f.on_ground==='true')continue;
+    const id=f.id||f.callsign||f.aircraft_registration||f.flight_number;
+    const [a,b,h,s,course]=[f.latitude,f.longitude,f.altitude,f.ground_speed,f.heading].map(radarNumber);
+    if(!id||!Number.isFinite(a+b+h+s+course)||Math.abs(a)>90||Math.abs(b)>180||h<=0||s<0||course<0||course>360)continue;
+    const rad=tau/360,speed=s*1.852;
+    const item={id,f,stamp,received:now,speed,alt:h*.3048,
+      e:(wrap(b-lon+180,360)-180)*111.195*Math.cos(lat*rad),n:(a-lat)*111.195,
+      ve:Math.sin(course*rad)*speed/3600,vn:Math.cos(course*rad)*speed/3600,de:0,dn:0,
+      helicopter:/helicopter|вертол|rotorcraft/i.test(f.aircraft_category+' '+f.aircraft_model)||
+        /^(R22|R44|R66|EC[0-9]{2}|H1[0-9]{2}|MI8|MI17|MI26|B06|B407|AS50|S76|A139)$/i.test(f.aircraft_code)};
+    const last=old.get(id);
+    if(last&&now-last.stamp<90000){
+      const [x,y]=radarPosition(last,now),[u,v]=radarPosition(item,now);
+      if(Math.hypot(x-u,y-v)<4){item.de=x-u;item.dn=y-v}
+    }
+    next.set(id,item);
+  }
+}
+function projectTraffic(card,now){
+  const {cfg}=card;
+  const radius=Math.min(200,Math.max(1,+cfg.flight_radius||15));
+  const angle=(Number.isFinite(radarNumber(cfg.view_azimuth))?+cfg.view_azimuth:90)*tau/360;
+  const cos=Math.cos(angle),sin=Math.sin(angle),list=[];
+  for(const item of card.airTraffic.values()){
+    if(now-item.stamp>90000)continue;
+    const [e,n]=radarPosition(item,now),distance=Math.hypot(e,n);
+    const depth=e*sin+n*cos,side=e*cos-n*sin;
+    if(distance>radius||(cfg.flight_front_only===true&&depth<0))continue;
+    const dx=item.ve*cos-item.vn*sin,dy=item.ve*sin+item.vn*cos;
+    const height=Math.max(.02,(item.alt-(+card.ha.config.elevation||0))/1000);
+    const slant=Math.hypot(distance,height);
+    const scale=Math.min(1.18,Math.max(.32,1.35/(1+slant*.084)));
+    const direction=dx<0?-1:1;
+    const pitch=Math.max(-.32,Math.min(.32,Math.atan2(dy*42,Math.abs(dx)*290)));
+    const bearing=wrap(Math.round(Math.atan2(e,n)*8/tau),8);
+    const compass=['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'][bearing];
+    list.push({...item,distance,depth,scale,direction,pitch,compass,
+      x:310+290*side/radius,y:127+42*depth/radius-86*height/slant,
+      age:card.t,trail:item.alt>=8000&&item.speed>500&&card.model.cover<.75});
+  }
+  return list.sort((a,b)=>a.distance-b.distance).slice(0,radarLimit(cfg));
+}
+function updateTraffic(card){
+  const link=card.el('#flight'),mode=radarMode(card),now=Date.now();
+  card.liveFlights=[];
+  if(mode!=='decorative'&&enabled(card,'aircraft')&&!card.model.unavailable){
+    const sensor=card.ha.states[card.cfg.flight_entity||radarEntity];
+    if(!card.airTraffic||card.lastRadar!==sensor)readRadar(card,now);
+    card.liveFlights=projectTraffic(card,now);
+  }
+  const flights=card.liveFlights;
+  if(!flights.length||card.cfg.flight_info===false){link.hidden=true;card.flightBanner=null;return}
+  const keys=flights.map(v=>v.id).sort().join('|');
+  if(card.flightBanner!==keys){card.flightBanner=keys;card.bannerSince=now;card.bannerSecond=null}
+  const age=(now-card.bannerSince)/1000;
+  if(age>=8*flights.length&&card.shadowRoot.activeElement!==link){link.hidden=true;return}
+  if(card.bannerSecond===Math.floor(age)||card.shadowRoot.activeElement===link)return;
+  card.bannerSecond=Math.floor(age);
+  const v=flights[Math.min(flights.length-1,Math.floor(age/8))],f=v.f;
+  const from=f.airport_origin_city||f.airport_origin_code_iata;
+  const to=f.airport_destination_city||f.airport_destination_code_iata;
+  const url=radarURL(f);
+  link.hidden=false;
+  if(url)link.href=url;else link.removeAttribute('href');
+  link.children[0].textContent=[f.flight_number||f.callsign||f.aircraft_registration,f.aircraft_model||f.aircraft_code||(v.helicopter?'Вертолёт':'Самолёт')].filter(Boolean).join(' · ');
+  link.children[1].textContent=from||to?(from||'…')+' → '+(to||'…'):'';
+  link.children[2].textContent=Math.round(v.alt)+' м · '+Math.round(v.speed)+' км/ч · '+fmt(v.distance)+' км '+v.compass;
+  link.title=[...link.children].map(e=>e.textContent).join(' · ');
+}
+function openAircraft(card,event){
+  if(!card.liveFlights?.length||event.detail===0)return false;
+  const r=card.el('#scene').getBoundingClientRect();
+  const hit=card.liveFlights.find(v=>Math.hypot(event.clientX-r.left-r.width*v.x/620,event.clientY-r.top-r.height*v.y/365)<20);
+  const url=hit&&radarURL(hit.f);
+  if(!url)return false;
+  window.open(url,'_blank','noopener,noreferrer');return true;
+}
+
 // Decorative flights use active viewing time. The same schedule drives
 // the upper (behind clouds) and lower (below clouds) flight paths.
 function flightAt(card){
@@ -1292,17 +1423,24 @@ function rotor(c,x,y,r,tilt,phase,blades){
 }
 
 function flyBy(c,card,layer){
+  const mode=radarMode(card),live=card.liveFlights||[];
+  for(const flight of live){
+    if((flight.helicopter||flight.alt<1500)===(layer==='air'))drawAircraft(c,card,flight);
+  }
+  if(mode==='live'||(mode==='mixed'&&live.length>=radarLimit(card.cfg)))return;
   const flight=flightAt(card);
-  if(!flight||flight.helicopter!==(layer==='air'))return;
+  if(flight&&flight.helicopter===(layer==='air'))drawAircraft(c,card,flight);
+}
+function drawAircraft(c,card,flight){
   const {x,y,direction,age,helicopter}=flight;
   const image=loadPlate(card,'aircraft');
   if(!image.naturalWidth)return;
   const k=image.naturalWidth/1254,day=card.light.day;
   c.save();c.translate(x,y);c.scale(direction,1);
-  c.rotate(helicopter?.025+.018*Math.sin(age*1.5):-.056);
-  const scale=helicopter?1+.13*Math.sin(age*.17):1;
+  c.rotate(flight.pitch??(helicopter?.025+.018*Math.sin(age*1.5):-.056));
+  const scale=flight.scale??(helicopter?1+.13*Math.sin(age*.17):1);
   c.scale(scale,scale);
-  if(!helicopter&&day>.35){
+  if(!helicopter&&day>.35&&flight.trail!==false){
     const trail=c.createLinearGradient(-18,0,-184,0);
     trail.addColorStop(0,'#ffffffe0');trail.addColorStop(1,'#e1f3ff00');
     c.globalAlpha=day*.65;
@@ -1326,6 +1464,8 @@ function flyBy(c,card,layer){
     flare(c,a,b,4,'#ff4534');disc(c,a,b,.85,'#ff5337');
   }
   if(day<.55){
+    const nav=direction>0?'#62ffab':'#ff574a';
+    flare(c,1,4,3.8,nav);disc(c,1,4,.72,nav);
     flare(c,19,0,4,'#fff2c0');disc(c,19,0,.8,'#fff6de');
   }
   c.restore();
@@ -2226,6 +2366,7 @@ class Skyview extends HTMLElement {
   }
   setConfig(config){
     this.cfg={entity:'weather.home',sun_entity:'sun.sun',moon_entity:'sensor.moon_phase',season_entity:'sensor.season',blizzard_speed:10,...config};
+    this.airTraffic=null;this.flightBanner=null;
     const showDemo=this.cfg.demo===true&&!this.isPreview;
     this.el('#demoOpen').hidden=!showDemo;
     this.el('#title').style.maxWidth=showDemo?'calc(100% - 78px)':'100%';
@@ -2252,18 +2393,18 @@ class Skyview extends HTMLElement {
       footer{margin-top:auto;padding-top:20px;gap:4cqw;width:100%;flex-wrap:wrap;font-size:clamp(12px,3cqw,17px)}
       svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#phase{margin-left:auto}
       @container(max-width:370px){#phase b{display:none}}b{font-weight:inherit}
-      ${demoCSS}${forecastCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
+      ${demoCSS}${forecastCSS}${radarCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
       <div id="title"></div><div id="temp"></div><div id="condition"></div>
       <footer><span><svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0Q19 11 12 2Z"/></svg><b id="humidity"></b></span>
       <span><svg viewBox="0 0 24 24"><path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h10a3 3 0 1 1-3 3"/></svg><b id="speed"></b></span>
       <span id="phase"><canvas width="48" height="48" style="width:22px;height:22px"></canvas><b></b></span></footer>
-    </button><button type="button" id="demoOpen" hidden aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button></ha-card>`;
+    </button><button type="button" id="demoOpen" hidden aria-haspopup="dialog" aria-label="Открыть демо погоды"><span>▷ Демо</span></button><a id="flight" target="_blank" rel="noopener noreferrer" hidden><strong></strong><span></span><small></small></a></ha-card>`;
     this.el=sel=>root.querySelector(sel);
     this.el('#demoOpen').onclick=e=>{
       e.stopPropagation();
       if(this.ha&&this.cfg?.demo===true&&!this.isPreview)openDemo(this);
     };
-    this.el('#weather').onclick=()=>{if(!this.isPreview)hourlyForecast(this)};
+    this.el('#weather').onclick=e=>{if(!this.isPreview&&!openAircraft(this,e))hourlyForecast(this)};
     this.pic=new Image();
     this.motion=matchMedia('(prefers-reduced-motion: reduce)');
     this.watch=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.run()});
@@ -2276,10 +2417,14 @@ class Skyview extends HTMLElement {
     document.addEventListener('visibilitychange',this.run);
     this.motion.addEventListener('change',this.run);
     this.timer=setInterval(()=>this.refresh(),30000);
+    this.radarTimer=setInterval(()=>{
+      if(this.visible&&!document.hidden&&!this.closeDemo&&!this.closeForecast&&this.model&&
+        (this.motion.matches||this.cfg.animate===false)&&radarMode(this)!=='decorative')this.draw();
+    },2000);
     this.refresh();
   }
   disconnectedCallback(){
-    this.closeForecast?.();this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);
+    this.closeForecast?.();this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);clearInterval(this.radarTimer);
     document.removeEventListener('visibilitychange',this.run);
     this.motion.removeEventListener('change',this.run);
     cancelAnimationFrame(this.frame);
@@ -2287,6 +2432,7 @@ class Skyview extends HTMLElement {
   set hass(value){
     const c=this.cfg, old=this.ha;
     this.ha=value;
+    if(c&&old&&radarMode(this)!=='decorative'&&old.states[c.flight_entity||radarEntity]!==value.states[c.flight_entity||radarEntity]&&this.visible)this.draw();
     if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity,...(c.home_integration===true?[c.light_entity,c.heating_entity,c.outdoor_light_entity,c.presence_entity]:[])].some(k=>old.states[k]!==value.states[k]))) this.refresh();
   }
   refresh(){
@@ -2447,6 +2593,7 @@ class Skyview extends HTMLElement {
     const {wind,kind:k,storm,cover,elev}=this.model,t=this.t;
     c.setTransform(d,0,0,d,0,0);
     c.drawImage(sky,0,0,w,h);
+    updateTraffic(this);
     this.auroraStrength=0;
     sceneEffects(c,w,h,this,'sky');
     const drift=wind*1.6+Math.sign(wind||1)*1.8;
