@@ -65,6 +65,12 @@ for(const width of [720,320]){
     await p.locator('#examples button').nth(index).click();
     await p.waitForTimeout(140);
     await card.evaluate((e,t)=>{e.t=t;e.draw()},time);
+    if(index===1||index===2){
+      const size=await card.evaluate(async(e,key)=>{
+        const atlas=e.plates[key];await atlas.decode();return atlas.naturalWidth;
+      },index===1?'boat':'skate');
+      assert(size>0);
+    }
     if(index===1){
       for(const seconds of [9,14,21,28,33]){
         await card.evaluate((e,t)=>{e.t=t;e.draw()},seconds);

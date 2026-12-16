@@ -146,14 +146,6 @@ function splash(c,t,preview,summer){
     c.restore();
   }
 }
-function person(c,x,y,coat,tilt,arms){
-  c.save();c.translate(x,y);c.rotate(tilt);
-  stroke(c,coat,5.7,0,0,0,-7);
-  disc(c,0,-11,2.8,'#d69c71');oval(c,-.5,-12.5,3.3,2,'#172431');
-  stroke(c,'#13233380',1.8,-1,0,-1,-7);
-  stroke(c,coat,2.1,0,-6,arms*.5,-3,arms,-4);
-  disc(c,arms,-4,1,'#26262c');c.restore();
-}
 // A closed course narrows towards the valley. The tangent sets the heading
 // in the water plane, before vertical foreshortening.
 function boatPose(t,preview){
@@ -166,7 +158,8 @@ function boatPose(t,preview){
   return {x:306+10*depth+radius*s,y:301+17*depth,scale,
     forward:dx/length,toward:dy/length};
 }
-function rowboat(c,t,preview){
+function rowboat(c,t,preview,atlas){
+  if(!atlas.naturalWidth)return;
   const {x,y,scale,forward,toward}=boatPose(t,preview);
   c.save();clipLake(c,false);
   for(const side of [-1,1]){
@@ -180,46 +173,60 @@ function rowboat(c,t,preview){
   }
   c.restore();
   c.save();c.translate(x,y+scale*.42*Math.sin(t*2));c.scale(scale,scale);
-  const strokePhase=t*2.45;
-  const width=Math.hypot(forward,.34*toward);
-  const bow=forward*2;
+  // Select photographed headings by the tangent of the course. Keep the
+  // broadside, three-quarter and end views anchored to one waterline.
+  const angle=Math.atan2(Math.abs(toward),Math.abs(forward));
+  const views=toward>0?[[48,0,1164,353],[15,378,573,404],[72,801,474,437]]:
+    [[48,0,1164,353],[648,395,592,377],[698,801,478,430]];
+  const width=52*Math.hypot(forward,.39*toward),height=16.2+3.4*toward*toward;
+  const phase=t*2.45,k=atlas.naturalWidth/1254;
+  const direction=forward<0?-1:1;
+  const oar=side=>{
+    const sweep=13*Math.sin(phase);
+    const blade=(-4+sweep)*forward-side*19*toward;
+    const y=.6+2.6*Math.cos(phase)+2.4*side*forward+.18*sweep*toward;
+    const grip=-3.6*forward-side*1.1*toward;
+    stroke(c,'#573620',1.25,grip,-7.7,blade,y);
+    stroke(c,'#c89b63',.55,grip,-8,blade,y-.35);
+    stroke(c,'#90603c',2.2,blade,y,blade+4*(Math.sin(phase)*forward-side*toward),y+1);
+  };
   for(const reflected of [true,false]){
     c.save();
-    if(reflected){c.scale(1,-.58);c.globalAlpha*=.33}
-    oval(c,0,-6,25*width,1.4+3*Math.abs(toward),'#512d1d');
-    const passenger=()=>person(c,10*forward,-6+2*toward,'#efaa36',.08*forward,4*forward);
-    const rower=()=>person(c,-8*forward,-6-2*toward,'#b34228',.36*Math.sin(strokePhase)*forward,-5*forward);
-    if(toward>0){rower();passenger()}else{passenger();rower()}
-    c.save();c.scale(width,1);
-    c.fillStyle='#381c16';c.beginPath();c.moveTo(-26,-7+bow/2);c.lineTo(-18,0);
-    c.lineTo(18,0);c.lineTo(26,-7-bow/2);c.quadraticCurveTo(0,-3,-26,-7+bow/2);c.fill();
-    stroke(c,'#e1ac6c',1.4,-26,-7+bow/2,0,-5,26,-7-bow/2);
+    if(reflected){c.scale(1,-.56);c.globalAlpha*=.29}
+    oar(-direction);
+    c.save();
+    const view=angle<.4?0:angle<1.17?1:2;
+    // Keep passenger positions stable as the bow crosses the camera axis.
+    c.scale(view===2?1:direction,1);
+    const [sx,sy,sw,sh]=views[view];
+    c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,-width/2,-height,width,height+.3);
     c.restore();
-    for(const side of [-1,1]){
-      const reach=-8+15*Math.sin(strokePhase);
-      const blade=reach*forward-19*side*toward;
-      const height=1+3*Math.cos(strokePhase)+2.5*side*forward+.18*reach*toward;
-      stroke(c,'#41271e',1.25,(-13+3*Math.sin(strokePhase))*forward,-10,blade,height);
-      stroke(c,'#af7647',2.4,blade,height,blade+4*(Math.sin(strokePhase)*forward-side*toward),height+2);
-    }
+    oar(direction);
     c.restore();
   }
   c.restore();
 }
-function skaters(c,t){
+
+// Each stride frame is registered to the supporting blade, not the
+// bounding box: the free skate can extend backwards without a jump.
+const skateFrames=[
+  [[26,6,444,424,330],[561,6,271,429,681],[1024,0,155,434,1074],[1314,4,417,424,1584]],
+  [[22,446,429,435,307],[556,445,257,437,677],[1028,437,153,444,1080],[1326,445,387,436,1589]]
+];
+function skaters(c,t,atlas){
+  if(!atlas.naturalWidth)return;
+  const k=atlas.naturalWidth/1774;
   for(let i=0;i<2;i++){
-    const a=t*.44+i*.72,x=207+53*Math.sin(a),y=315+6*Math.cos(a);
-    const step=Math.sin(t*4.8+i*2);
-    c.save();c.translate(x,y);c.scale(Math.cos(a)>0?1:-1,1);
-    oval(c,-4,0,11,1.6,'#233c564f');
-    for(const d of [-1,1]){
-      const foot=-2+5*step*d,lift=Math.max(0,-step*d)*3;
-      stroke(c,'#152339',2.5,0,-11,2+foot*.42,-6,foot,-1-lift);
-      stroke(c,'#111a24',1.6,foot-1,-lift,foot+3,-lift);
-      stroke(c,'#dcebf7',.65,foot-2,1-lift,foot+4,1-lift);
-    }
-    stroke(c,'#25314c',2,-1,-16,-7,-13+step);
-    person(c,0,-11,i?'#ffad29':'#c92e39',.22+.12*step,6+step*2);
+    const a=t*.44+i*.72,depth=Math.cos(a);
+    const x=207+53*Math.sin(a),y=315+6*depth;
+    const phase=wrap(t*(i ? .69 : .73)+i*.38,1);
+    const step=[0,0,1,2,2,1,3,3,1,2,2,1][Math.floor(phase*12)];
+    const [sx,sy,sw,sh,blade]=skateFrames[i][Math.abs(depth)<.17?2:step];
+    const size=(i?19:20.5)*(1+.14*depth)/435;
+    c.save();c.translate(x,y);c.scale(depth>0?1:-1,1);
+    oval(c,-3,0,9,1.1,'#233c564f');
+    c.scale(size,size);
+    c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,sx-blade,-sh,sw,sh);
     c.restore();
   }
 }
@@ -261,9 +268,9 @@ function sceneEffects(c,w,h,card,layer){
     if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
     if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
     if(calm&&elev>0){
-      if(winter&&card.surface.ice>.73)skaters(c,t);
+      if(winter&&card.surface.ice>.73)skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
-        if(summer)rowboat(c,t,preview);
+        if(summer)rowboat(c,t,preview,loadPlate(card,'boat'));
         splash(c,t,preview,summer);
       }
     }
