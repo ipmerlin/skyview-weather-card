@@ -32,7 +32,7 @@ for(let i=0;i<14;i++){
 await p.selectOption('select[aria-label=Сценарий]',String(i));
 await p.waitForTimeout(60);
 if([0,2,4,9].includes(i))await card.screenshot({path:width+'-'+i+'.local.png'});
-assert(await p.locator('button').evaluate(e=>e.scrollWidth<=e.clientWidth));
+assert(await card.locator('button').evaluate(e=>e.scrollWidth<=e.clientWidth));
 if(i===4)assert.equal(await p.locator('#condition').innerText(),'Метель');
 }}
 await p.selectOption('select[aria-label=Сценарий]','4');
@@ -45,14 +45,31 @@ await p.waitForTimeout(120);
 const still=await pixels();
 await p.waitForTimeout(150);
 assert.equal(still===await pixels(),true);
+for(const width of [720,320]){
+  await p.setViewportSize({width,height:720});
+  for(const [index,time] of [5.53,9.3,6,8,7].entries()){
+    await p.locator('#examples button').nth(index).click();
+    await p.waitForTimeout(140);
+    await card.evaluate((e,t)=>{e.t=t;e.draw()},time);
+    const frame=await pixels();
+    await card.screenshot({path:'effect-'+width+'-'+index+'.local.png'});
+    await card.evaluate(e=>{e.t+=.25;e.draw()});
+    assert.notEqual(frame===await pixels(),true);
+    await card.evaluate(e=>{e.cfg.effects=false;e.draw()});
+    const plain=await pixels();
+    await card.evaluate(e=>{e.cfg.effects=true;e.draw()});
+    assert.notEqual(plain===await pixels(),true);
+  }
+}
 await card.evaluate(e=>{e.addEventListener('hass-more-info',ev=>e.info=ev.detail.entityId)});
-await p.locator('button').press('Enter');
+await card.locator('button').press('Enter');
 assert.equal(await card.evaluate(e=>e.info),'weather.home');
 await card.evaluate(e=>{e.hass={config:e.ha.config,states:{}}});
 assert.match(await p.locator('#condition').innerText(),/Нет данных/);
 assert.equal(errors.length,0);console.log('OK');
 }finally{await browser.close()}
 })()
+
 
 
 

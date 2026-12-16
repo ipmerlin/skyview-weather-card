@@ -200,17 +200,23 @@ class Skyview extends HTMLElement {
     gradient.addColorStop(1,rgb(shade([62,94,134],[243,250,255],[255,222,140])));
     sky.fillStyle=gradient;sky.fillRect(0,0,w,h);
     if(day<.55&&cover<.85) for(const [x,y,z] of this.points) disc(sky,x*w,y*h*.64,z*.9,'rgba(255,255,255,'+(.85-day)+')');
+    this.moonDisk=null;
     const body=(bearing,alt,isMoon)=>{
       if(alt< -1)return;
       const x=w*(.73+.19*Math.sin((bearing-180)*tau/360)*(south?-1:1));
       const y=h*(.48-.32*Math.sqrt(clamp(alt/65)));
       const r=Math.min(w,h)*(isMoon?.061:.054);
+      if(isMoon&&elev>=-1){
+        const sunX=w*(.73+.19*Math.sin((az-180)*tau/360)*(south?-1:1));
+        const sunY=h*(.48-.32*Math.sqrt(clamp(elev/65)));
+        if(Math.hypot(sunX-x,sunY-y)<2.2*r)return;
+      }
       const halo=sky.createRadialGradient(x,y,0,x,y,r*7);
       halo.addColorStop(0,isMoon?'#c5deff77':'#fffde5');
       halo.addColorStop(.18,isMoon?'#afccfe35':'#fff4c995');
       halo.addColorStop(1,'#ffffff00');
       sky.fillStyle=halo;sky.fillRect(0,0,w,h);
-      if(isMoon) moon(sky,x,y,r,p,south);
+      if(isMoon){this.moonDisk={x,y,r};moon(sky,x,y,r,p,south)}
       else disc(sky,x,y,r,'#fffff6');
     };
     if(p!==0&&cover<.95){
@@ -260,6 +266,7 @@ class Skyview extends HTMLElement {
     const {wind,kind:k,storm,cover,elev}=this.model,t=this.t;
     c.setTransform(d,0,0,d,0,0);
     c.drawImage(sky,0,0,w,h);
+    sceneEffects(c,w,h,this,'sky');
     const drift=wind*1.6+Math.sign(wind||1)*1.8;
     for(let i=0;i<3&&cover>0;i++){
       const span=w*(1.6-i*.2), x=wrap(t*drift*(1+i*.36)+i*239,span);
@@ -268,7 +275,9 @@ class Skyview extends HTMLElement {
       c.drawImage(cloud,x,-i*h*.09,span,h*.8);
     }
     c.globalAlpha=1;
+    sceneEffects(c,w,h,this,'air');
     c.drawImage(land,0,0,w,h);
+    sceneEffects(c,w,h,this,'lake');
     const blizzard=k==='blizzard', snow=k==='snowy'||blizzard, mixed=k==='snowy-rainy';
     const rain=['rainy','pouring','lightning-rainy'].includes(k);
     if(k==='fog'||blizzard){
