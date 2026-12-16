@@ -468,6 +468,123 @@ function openChannel(c,ice){
 }
 
 
+// Tree groups in landscape coordinates. Keep the bases below the moving
+// sections and leave the cabin, lamps and water outside the branch masks.
+const treeGroups=[
+  {x:0,end:106,top:118,root:305,tip:132,flex:1,phase:0},
+  {x:397,end:475,top:193,root:274,tip:206,flex:.89,phase:1.9},
+  {x:536,end:620,top:170,root:269,tip:186,flex:1.03,phase:2.7},
+  {x:87,end:184,top:220,root:289,tip:234,flex:.63,phase:.8}
+];
+function treeMotion(card){
+  const {wind,gust,unavailable}=card.model;
+  if(!enabled(card,'trees')||unavailable||card.motion.matches||card.cfg.animate===false)return null;
+  const speed=Math.abs(wind),peak=Math.max(speed,gust||0);
+  if(!peak)return null;
+  return {speed,peak,dir:Math.sign(wind)||1,t:card.t};
+}
+// Loaded cantilever: zero displacement and slope at the ground. A travelling
+// gust and the slower return of the crown are shared by neighbouring trees.
+function treeBend(group,motion){
+  const {speed,peak,dir,t}=motion;
+  const phase=group.phase,clock=t-dir*group.x/300;
+  const pulse=Math.pow(.5+.5*Math.sin(clock*1.18+.48*Math.sin(clock*1.9)),3);
+  const local=speed+(peak-speed)*pulse;
+  const load=clamp(local/20);
+  const sway=Math.sin(t*2.15+phase+.38*Math.sin(clock*1.1))+.36*Math.sin(t*3.47+phase);
+  const lean=dir*(.019*load+.136*load*load)*(.79+.41*pulse);
+  const wave=(.012*Math.sqrt(load)+.021*load)*sway;
+  const height=group.root-group.tip;
+  return y=>{
+    const f=clamp((group.root-y)/height);
+    const branch=.006*Math.sqrt(load)*Math.sin(t*4.3+phase+f*10);
+    return height*group.flex*f*f*(3-f)*.5*(lean+wave+branch);
+  };
+}
+function treeLayers(land,card){
+  const src=land.canvas,sx=src.width/620,sy=src.height/365;
+  const layers=treeGroups.map((g,i)=>{
+    const {x,end,top,root}=g,w=end-x,h=root-top;
+    const canvas=card.buffers['pine'+i]??=document.createElement('canvas');
+    canvas.width=Math.ceil(w*sx);canvas.height=Math.ceil(h*sy);
+    const a=canvas.getContext('2d');
+    a.scale(canvas.width/w,canvas.height/h);
+    a.drawImage(src,x*sx,top*sy,w*sx,h*sy,0,0,w,h);
+    // Feather the foliage into the stationary mountains at its edges.
+    a.globalCompositeOperation='destination-in';
+    const edge=a.createLinearGradient(0,0,w,0);
+    if(x>0){edge.addColorStop(0,'transparent');edge.addColorStop(.21,'black')}
+    if(end<620){edge.addColorStop(.79,'black');edge.addColorStop(1,'transparent')}
+    a.fillStyle=edge;a.fillRect(0,0,w,h);
+    const upper=a.createLinearGradient(0,0,0,g.tip-top-1);
+    upper.addColorStop(0,'transparent');upper.addColorStop(1,'black');
+    a.fillStyle=upper;a.fillRect(0,0,w,h);
+    if(i===2){
+      // The roof projects into the lower left corner of this stand.
+      a.globalCompositeOperation='destination-out';
+      a.beginPath();a.moveTo(0,61);a.lineTo(27,74);a.lineTo(35,h);a.lineTo(0,h);a.fillStyle='black';a.fill();
+    }
+    if(i===0){
+      // Off-screen branch ends follow the natural downward slope of the boughs.
+      const fringe=card.buffers.fringe??=document.createElement('canvas');
+      fringe.width=Math.ceil(48*sx);fringe.height=canvas.height;
+      const b=fringe.getContext('2d');
+      b.scale(fringe.width/48,fringe.height/h);
+      b.save();b.transform(-1,.74,0,1,48,0);
+      b.drawImage(canvas,0,0,canvas.width*10/w,canvas.height,0,0,19,h);
+      b.restore();
+      const cut=b.createLinearGradient(29,0,38,0);
+      cut.addColorStop(0,'transparent');cut.addColorStop(1,'black');
+      b.globalCompositeOperation='destination-in';b.fillStyle=cut;b.fillRect(0,0,48,h);
+      b.globalCompositeOperation='destination-over';
+      b.drawImage(canvas,0,canvas.height*65/h,canvas.width*48/w,canvas.height*(h-65)/h,0,65,48,h-65);
+    }
+    return canvas;
+  });
+  // The tall foreground pine breaks the skyline. Clear the original crown
+  // so its silhouette never shows through the gaps between moving branches.
+  land.save();land.setTransform(sx,0,0,sy,0,0);
+  land.globalCompositeOperation='destination-out';land.globalAlpha=1;
+  const fade=land.createLinearGradient(0,180,0,197);
+  fade.addColorStop(0,'black');fade.addColorStop(1,'transparent');
+  land.fillStyle=fade;land.fillRect(0,118,83,80);land.restore();
+  return layers;
+}
+function drawTrees(c,w,h,card){
+  const motion=treeMotion(card),layers=card.layers.trees;
+  card.firBend=null;
+  if(!motion||!layers)return;
+  c.save();c.scale(w/620,h/365);
+  for(const [i,g] of treeGroups.entries()){
+    const bend=treeBend(g,motion),img=layers[i],width=g.end-g.x;
+    if(i===1)card.firBend=bend;
+    const count=card.cfg.eco?8:16;
+    // Join the trunk segments at their ends. Snap the joints to physical
+    // pixel rows to prevent fine seams on low-density displays.
+    const density=c.getTransform().d;
+    let y=Math.round(g.top*density)/density,dx=bend(y);
+    for(let n=1;n<=count;n++){
+      const end=Math.round((g.top+(g.root-g.top)*n/count)*density)/density;
+      const next=bend(end),height=end-y;
+      if(height<=0)continue;
+      c.save();c.translate(g.x+dx,y);
+      c.transform(1,0,(next-dx)/height,1,0,0);
+      const sy=(y-g.top)*img.height/(g.root-g.top),sh=height*img.height/(g.root-g.top);
+      c.drawImage(img,0,sy,img.width,sh,0,0,width,height);
+      // Extend the outermost branches past the edge of the viewport.
+      if(!g.x&&Math.max(dx,next)>0){
+        const edge=card.buffers.fringe;
+        c.drawImage(edge,0,sy,edge.width,sh,-48,0,48,height);
+      }else if(g.end===620&&Math.min(dx,next)<0){
+        c.translate(width,0);c.scale(-1,1);
+        c.drawImage(img,img.width*.77,sy,img.width*.23,sh,-width*.38,0,width*.38,height);
+      }
+      c.restore();y=end;dx=next;
+    }
+  }
+  c.restore();
+}
+
 function glassRain(c,w,h,card,heavy){
   const t=card.t,dt=Math.min(.12,Math.max(0,t-(card.lastRain??t)));
   card.lastRain=t;
@@ -525,38 +642,13 @@ function lightning(c,w,h,card){
   }
   c.restore();return energy;
 }
-// Flexible foreground stems and evergreen boughs, rooted at the shoreline.
+// Grasses along the near bank.
 function vegetation(c,w,h,card){
   const {wind}=card.model,t=card.t;
   const bend=clamp(Math.abs(wind)/14)*Math.sign(wind);
   const day=card.light.day,snow=card.surface.snow;
   const tint={summer:[52,81,48],autumn:[177,81,21],spring:[99,142,58],winter:[44,69,67]}[card.season];
   c.save();c.scale(w/620,h/365);c.lineCap='round';
-  for(const [base,ground,length,side] of [[-5,177,49,1],[-5,208,83,1],[-5,226,60,1],[624,215,42,-1],[624,245,37,-1],[624,260,31,-1]]){
-    const gust=bend*(.72+.35*Math.sin(2*t+ground)+.19*Math.sin(t*4.2));
-    const flex=side*gust*length*.18;
-    const dark=rgb(mix([6,20,37],tint,day*.5));
-    const y=u=>ground+length*u*(.47-.28*u)+flex*u*u;
-    c.beginPath();c.moveTo(base,ground);c.quadraticCurveTo(base+side*length*.5,ground+length*.235,base+side*length,y(1));
-    c.lineWidth=1.6;c.strokeStyle=dark;c.stroke();
-    for(let i=0;i<25;i++){
-      const [u,v,z]=card.points[i+ground],x=base+side*u*length;
-      const len=(.09+.21*v)*length*(1.15-.7*u);
-      const dx=side*len*(.5+z*.5),dy=len*(v-.28)+flex*.24*u;
-      const leaf=rgb(mix([9,23,39],tint,day*(.56+.42*z)));
-      stroke(c,dark,1.3,x,y(u),x+dx,y(u)+dy);
-      for(let j=1;j<=6;j++){
-        const f=j/7,xx=x+dx*f,yy=y(u)+dy*f;
-        const needle=card.points[i*6+j][0]*5;
-        stroke(c,leaf,1.3,xx,yy,xx+side*(2+needle),yy+needle*1.6);
-        if(snow>.05){
-          c.globalAlpha=snow*.78;
-          oval(c,xx,yy-1,2+needle*.5,1+needle*.25,rgb(mix([39,56,85],[222,234,244],day)));
-          c.globalAlpha=1;
-        }
-      }
-    }
-  }
   for(let i=0;i<38;i++){
     const [u,v,z]=card.points[i],x=u*127,y=329+u*30+v*7;
     const length=6+z*18,b=length*bend*(.65+.32*Math.sin(3*t+u*5));
@@ -577,17 +669,18 @@ function holidayTree(c,w,h,card){
   c.save();
   c.scale(w/620,h/365);
   c.translate(432,207);
+  const shift=y=>card.firBend?.(207+y)??0;
   const bulbs=['#ff5051','#ffd269','#5edfff','#fff2ab','#78ffb4'];
   for(let row=0;row<5;row++){
     const half=5+row*3.3,y=10+row*11.5,n=3+row*2;
     const curve=u=>y+3.4*(1-u*u)+u*(row%2?2:-2);
     c.beginPath();
     for(let i=0;i<=16;i++){
-      const u=i/8-1;c.lineTo(half*u,curve(u));
+      const u=i/8-1;c.lineTo(half*u+shift(curve(u)),curve(u));
     }
     c.lineWidth=.72;c.strokeStyle='#523614af';c.stroke();
     for(let j=0;j<n;j++){
-      const u=2*j/(n-1)-1,x=half*u,v=curve(u);
+      const u=2*j/(n-1)-1,v=curve(u),x=half*u+shift(v);
       const color=bulbs[(row*2+j)%bulbs.length];
       const pulse=.72+.28*Math.sin(t*2.7+j*1.6+row*2);
       c.globalAlpha=pulse*(1-day*.67);flare(c,x,v,5.6,color);
@@ -596,11 +689,12 @@ function holidayTree(c,w,h,card){
       c.globalAlpha=1;
     }
     for(const side of [-1,1]){
-      const x=half*side*.66,yBall=curve(.66*side)+3.6;
+      const yBall=curve(.66*side)+3.6,x=half*side*.66+shift(yBall);
       disc(c,x,yBall,1.88,(side===1)===(row%2===0)?'#d92530':'#f6b337');
       disc(c,x-.55,yBall-.63,.61,'#fff3c9');
     }
   }
+  c.translate(shift(-1),0);
   c.globalAlpha=.86-day*.42;
   flare(c,0,-1,15,'#ffb937');
   c.globalAlpha=1;
@@ -617,7 +711,7 @@ function holidayTree(c,w,h,card){
 
 // Individual layers are opt-out. Intervals are seconds of active animation.
 const options={
-  waves:'Рябь и волны',trees:'Ветви на ветру',smoke:'Дым из трубы',stars:'Звёзды',
+  waves:'Рябь и волны',trees:'Деревья и трава на ветру',smoke:'Дым из трубы',stars:'Звёзды',
   rays:'Лучи солнца',bolt:'Молнии',precipitation:'Осадки и порывы ветра',fog:'Туман и снежная пелена',
   birds:'Птицы',swans:'Лебеди с птенцами',fireflies:'Светлячки',mist:'Утренняя дымка',
   rainbow:'Радуга после дождя',leaves:'Листопад',branches:'Осыпающийся снег',
@@ -2354,13 +2448,15 @@ function sample(hass,cfg,date) {
   const phase=phases.indexOf(hass.states[cfg.moon_entity]?.state);
   const p=phase<0?astro.getMoonIllumination(date).phase:phase/8;
   const wind=Number(a.wind_speed)||0;
-  const speed=wind*({'km/h':1/3.6,mph:.44704,kn:.51444,'ft/s':.3048}[a.wind_speed_unit]??1);
+  const windUnit={'km/h':1/3.6,mph:.44704,kn:.51444,'ft/s':.3048}[a.wind_speed_unit]??1;
+  const speed=wind*windUnit;
+  const gust=Math.max(0,Number(a.wind_gust_speed)||0)*windUnit;
   let kind=state?.state;
   if(kind==='snowy' && speed>=cfg.blizzard_speed) kind='blizzard';
   const unavailable=!kind||['unknown','unavailable'].includes(kind);
   const storm=kind?.startsWith('lightning');
   const cover=clamp((a.cloud_coverage??({sunny:0,'clear-night':0,partlycloudy:46,windy:20}[kind]??95))/100);
-  return {a,kind,unavailable,storm,cover,p,south:lat<0,elev,az,luna,
+  return {a,kind,unavailable,storm,cover,p,gust,south:lat<0,elev,az,luna,
     phase:names[Math.round(p*8)%8],
     period:elev < -6?'Ночь':elev<6?(rising?'Рассвет':'Закат'):rising&&elev<12?'Утро':'День',
     wind:(Number(a.wind_bearing)<180?-1:1)*(a.wind_speed==null&&kind?.startsWith('windy')?7:Math.max(0,speed))};
@@ -2577,7 +2673,8 @@ class Skyview extends HTMLElement {
     cloud.globalCompositeOperation='source-atop';
     cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)+.25*cover+(storm?.24:0))+')';
     cloud.fillRect(0,0,768,256);
-    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas};
+    const trees=treeMotion(this)?treeLayers(land,this):null;
+    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,trees};
   }
   draw(){
     if(!this.model||!this.isConnected)return;
@@ -2602,6 +2699,7 @@ class Skyview extends HTMLElement {
     if(this.transition?.subject&&lakeSubject&&this.transition.subject!==lakeSubject)this.transition=null;
     this.lakeSubject=lakeSubject;
     if(this.wasDriving!==driving(this)){this.wasDriving=driving(this);this.layers=null}
+    if(this.layers&&!!this.layers.trees!==!!treeMotion(this))this.layers=null;
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
       this.backdrop(w,h,d);
@@ -2626,6 +2724,7 @@ class Skyview extends HTMLElement {
     sceneEffects(c,w,h,this,'air');
     const flash=storm&&this.cfg.show_bolt!==false?lightning(c,w,h,this):0;
     c.drawImage(land,0,0,w,h);
+    drawTrees(c,w,h,this);
     if(this.cfg.effects!==false){
       if(this.season==='winter'&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
       if(enabled(this,'trees'))vegetation(c,w,h,this);

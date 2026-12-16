@@ -18,6 +18,7 @@ const detailImages=${JSON.stringify(Object.fromEntries(['shore','boat','skate','
   name,'data:image/webp;base64,'+readFileSync('src/'+name+'.webp').toString('base64')
 ])))};
 ${read('surface.js')}
+${read('trees.js')}
 ${read('weather-fx.js')}
 ${read('options.js')}
 ${read('forecast.js')}

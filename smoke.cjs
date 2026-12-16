@@ -130,6 +130,20 @@ for(const width of [320,720]){
   for(const speed of [0,2,8,18]){
     await breeze.fill(String(speed));
     assert.equal(await current.evaluate(e=>Math.abs(e.model.wind)),speed);
+    const tree=await current.evaluate(e=>{
+      const old=e.t,offsets=[];
+      for(const t of [0,1.5,3,4.5,6]){
+        e.t=t;e.draw();
+        offsets.push([e.firBend?.(207)??0,e.firBend?.(274)??0]);
+      }
+      e.t=old;
+      return offsets;
+    });
+    assert(tree.every(([,root])=>root===0));
+    const tips=tree.map(([x])=>x);
+    if(speed===0)assert(tips.every(x=>x===0));
+    if(speed===2)assert(Math.max(...tips)-Math.min(...tips)>.15&&Math.max(...tips.map(Math.abs))<2);
+    if(speed===18)assert(Math.max(...tips)>5);
     await p.waitForTimeout(125);
     await dialog.screenshot({path:'breeze-'+width+'-'+speed+'.local.png'});
   }

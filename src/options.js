@@ -1,6 +1,6 @@
 // Individual layers are opt-out. Intervals are seconds of active animation.
 const options={
-  waves:'Рябь и волны',trees:'Ветви на ветру',smoke:'Дым из трубы',stars:'Звёзды',
+  waves:'Рябь и волны',trees:'Деревья и трава на ветру',smoke:'Дым из трубы',stars:'Звёзды',
   rays:'Лучи солнца',bolt:'Молнии',precipitation:'Осадки и порывы ветра',fog:'Туман и снежная пелена',
   birds:'Птицы',swans:'Лебеди с птенцами',fireflies:'Светлячки',mist:'Утренняя дымка',
   rainbow:'Радуга после дождя',leaves:'Листопад',branches:'Осыпающийся снег',

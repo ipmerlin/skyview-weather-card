@@ -96,13 +96,15 @@ function sample(hass,cfg,date) {
   const phase=phases.indexOf(hass.states[cfg.moon_entity]?.state);
   const p=phase<0?astro.getMoonIllumination(date).phase:phase/8;
   const wind=Number(a.wind_speed)||0;
-  const speed=wind*({'km/h':1/3.6,mph:.44704,kn:.51444,'ft/s':.3048}[a.wind_speed_unit]??1);
+  const windUnit={'km/h':1/3.6,mph:.44704,kn:.51444,'ft/s':.3048}[a.wind_speed_unit]??1;
+  const speed=wind*windUnit;
+  const gust=Math.max(0,Number(a.wind_gust_speed)||0)*windUnit;
   let kind=state?.state;
   if(kind==='snowy' && speed>=cfg.blizzard_speed) kind='blizzard';
   const unavailable=!kind||['unknown','unavailable'].includes(kind);
   const storm=kind?.startsWith('lightning');
   const cover=clamp((a.cloud_coverage??({sunny:0,'clear-night':0,partlycloudy:46,windy:20}[kind]??95))/100);
-  return {a,kind,unavailable,storm,cover,p,south:lat<0,elev,az,luna,
+  return {a,kind,unavailable,storm,cover,p,gust,south:lat<0,elev,az,luna,
     phase:names[Math.round(p*8)%8],
     period:elev < -6?'Ночь':elev<6?(rising?'Рассвет':'Закат'):rising&&elev<12?'Утро':'День',
     wind:(Number(a.wind_bearing)<180?-1:1)*(a.wind_speed==null&&kind?.startsWith('windy')?7:Math.max(0,speed))};
@@ -319,7 +321,8 @@ class Skyview extends HTMLElement {
     cloud.globalCompositeOperation='source-atop';
     cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)+.25*cover+(storm?.24:0))+')';
     cloud.fillRect(0,0,768,256);
-    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas};
+    const trees=treeMotion(this)?treeLayers(land,this):null;
+    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,trees};
   }
   draw(){
     if(!this.model||!this.isConnected)return;
@@ -344,6 +347,7 @@ class Skyview extends HTMLElement {
     if(this.transition?.subject&&lakeSubject&&this.transition.subject!==lakeSubject)this.transition=null;
     this.lakeSubject=lakeSubject;
     if(this.wasDriving!==driving(this)){this.wasDriving=driving(this);this.layers=null}
+    if(this.layers&&!!this.layers.trees!==!!treeMotion(this))this.layers=null;
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
       this.backdrop(w,h,d);
@@ -368,6 +372,7 @@ class Skyview extends HTMLElement {
     sceneEffects(c,w,h,this,'air');
     const flash=storm&&this.cfg.show_bolt!==false?lightning(c,w,h,this):0;
     c.drawImage(land,0,0,w,h);
+    drawTrees(c,w,h,this);
     if(this.cfg.effects!==false){
       if(this.season==='winter'&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
       if(enabled(this,'trees'))vegetation(c,w,h,this);
