@@ -1,6 +1,15 @@
 const {chromium}=require('playwright'),assert=require('node:assert');
 const surface=require('node:vm').runInNewContext(require('fs').readFileSync('src/surface.js','utf8')+'\nsurfaceAt',{clamp:n=>Math.min(1,Math.max(0,n))});
 const first=surface(null,0,false,-4,.16);
+const holiday=require('node:vm').runInNewContext(require('fs').readFileSync('src/weather-fx.js','utf8')+'\nisHoliday');
+for(const [date,expected] of [
+  ['2026-12-14T20:59Z',false],['2026-12-14T21:00Z',true],
+  ['2027-01-14T20:59Z',true],['2027-01-14T21:00Z',false]
+])assert.equal(holiday(new Date(date),'Europe/Moscow'),expected);
+const oldWinter={...first,ice:.78};
+assert.equal(surface(oldWinter,1000,true,-5,0).ice,1);
+assert.equal(surface(null,0,true,-15,0).ice,1);
+assert.equal(surface(null,0,true,-3,0).ice,.92);
 const frozen=surface(first,12*3600000,false,10,0);
 const thaw=surface(frozen,24*3600000,false,10,0);
 assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0);

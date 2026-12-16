@@ -70,7 +70,7 @@ function clipLake(c,ice){
 }
 function ripples(c,w,h,card,land){
   const {wind,unavailable,elev}=card.model;
-  if(unavailable||!wind||card.cfg.effects===false)return;
+  if(unavailable||!wind||card.surface.ice>=1||card.cfg.effects===false)return;
   const speed=Math.min(22,Math.abs(wind)),power=1-Math.exp(-speed/5);
   const time=card.t*(.72+speed*.23),dir=Math.sign(wind);
   c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);

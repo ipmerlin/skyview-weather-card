@@ -17,7 +17,8 @@ const sceneList=[
   ['Дождь','spring','day','rainy',1,7],
   ['Пасмурный день','winter','day','cloudy',2,0],
   ['Ветер и облака','autumn','morning','windy-variant',2,1],
-  ['Дальняя гроза','summer','sunset','lightning',5,6]
+  ['Дальняя гроза','summer','sunset','lightning',5,6],
+  ['Новый год','winter','night','snowy',13,4]
 ];
 const seasonLabels={winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'};
 const times={dawn:['Рассвет',2,86],morning:['Утро',10,112],day:['День',52,166],sunset:['Закат',2,258],night:['Ночь',-25,315]};
@@ -124,6 +125,7 @@ function openDemo(host){
     manualWind=undefined;
     endCycle();
     index=wrap(i,sceneList.length);preset.value=String(index);
+    preview.previewHoliday=sceneList[index][0]==='Новый год';
     const [,s,t,k,start,p]=sceneList[index];
     season.value=s;time.value=t;weather.value=k;phase.value=String(p);
     show(start);

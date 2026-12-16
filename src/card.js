@@ -161,6 +161,7 @@ class Skyview extends HTMLElement {
     if(!this.ha||!this.cfg)return;
     const now=new Date(), season=currentSeason(this.ha,this.cfg,now);
     this.season=season;
+    this.festive=this.isPreview?season==='winter'&&this.previewHoliday:isHoliday(now,this.ha.config.time_zone);
     this.pic=loadPlate(this,season);
     this.layers=null; const m=this.model=sample(this.ha,this.cfg,now);
     this.cabin=cabinState(this);
@@ -240,7 +241,7 @@ class Skyview extends HTMLElement {
     if(cover<.95) body(light.sun,false);
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
-      if(this.cabin.light===false)darkWindows(land,w,h,day);
+      if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
       land.globalCompositeOperation='source-atop';
       land.fillStyle='rgba(3,17,48,'+(.67*(1-day)+.13*cover)+')';
       land.fillRect(0,0,w,h);
@@ -250,6 +251,7 @@ class Skyview extends HTMLElement {
       land.globalCompositeOperation='lighter';
       land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
+        if(y>800&&this.surface.ice>0)continue;
         land.save();
         land.scale(w/1672,h/941);
         const light=land.createRadialGradient(x,y,0,x,y,r*1.6);
@@ -303,6 +305,7 @@ class Skyview extends HTMLElement {
     const flash=storm?lightning(c,w,h,this):0;
     c.drawImage(land,0,0,w,h);
     if(this.cfg.effects!==false)vegetation(c,w,h,this);
+    if(this.festive)holidayTree(c,w,h,this);
     ripples(c,w,h,this,land);
     lightPath(c,w,h,this.light,this);
     sceneEffects(c,w,h,this,'lake');
@@ -341,6 +344,7 @@ if(!customElements.get(tag)){
   customElements.define(tag,Skyview);
   (window.customCards??=[]).push({type:tag,name:'Skyview Weather Card',description:'Погода, Солнце и Луна над горным озером',preview:true});
 }
+
 
 
 

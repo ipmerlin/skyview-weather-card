@@ -72,7 +72,7 @@ function sunbeams(c,w,h,light,cover,t,wind){
 function lightPath(c,w,h,light,card){
   const {direct,moonlight,sun,moon,warm}=light;
   const strength=direct+.94*moonlight;
-  if(strength<.01)return;
+  if(strength<.01||card.surface.ice>=1)return;
   const ice=card.surface.ice,x=(direct?sun:moon).x/w*620;
   c.save();c.scale(w/620,h/365);
   clipLake(c,ice);c.globalCompositeOperation='screen';

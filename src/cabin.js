@@ -53,7 +53,7 @@ function cabinState(card){
   };
   return {light:read(cfg.light_entity),heating:read(cfg.heating_entity)};
 }
-function darkWindows(c,w,h,day){
+function darkWindows(c,w,h,day,ice){
   c.save();c.scale(w/1672,h/941);
   for(const [x,y,width,height] of [[1320,665,53,33],[1418,669,35,28]]){
     c.fillStyle=day>.55?'#283442':'#091528';
@@ -62,6 +62,7 @@ function darkWindows(c,w,h,day){
     stroke(c,'#120f13',2,x,y+height*.48,x+width,y+height*.48);
   }
   // Suppress the amber reflection baked into the original water texture.
+  c.scale(1672/620,941/365);clipLake(c,ice);c.scale(620/1672,365/941);
   for(const x of [1346,1436]){
     const g=c.createLinearGradient(x-65,0,x+65,0);
     g.addColorStop(0,'#1b334d00');g.addColorStop(.26,'#1b334df5');

@@ -15,6 +15,11 @@ function surfaceAt(previous,now,winter,temperature,snowfall){
     snow=clamp(snow+hours*((temp<2?previous.snowfall:0)-Math.max(0,temp)/55));
     ice=clamp(ice+hours*(Math.max(0,-temp-1)/360-Math.max(0,temp)/135));
   }
+  // A winter cold snap also closes an old channel saved by earlier versions.
+  if(winter&&temperature<=0&&Number.isFinite(temperature)){
+    ice=Math.max(ice,clamp(.8-temperature*.04));
+    snow=Math.max(snow,clamp(-temperature*.12));
+  }
   return {time:now,snow,ice,temperature,snowfall};
 }
 function updateSurface(card,now){
@@ -82,10 +87,17 @@ function lakeOutline(c){
   c.lineTo(230,342);c.lineTo(184,338);c.lineTo(139,320);c.closePath();
 }
 function openChannel(c,ice){
-  const left=ice*215;
-  c.moveTo(left+80,300);c.lineTo(620,300);c.lineTo(620,365);
-  c.lineTo(left+160,365);
-  c.bezierCurveTo(left+95,346,left+238,344,left+172,328);
-  c.quadraticCurveTo(left+130,319,left+60,311);c.closePath();
+  if(ice>=1)return;
+  // Both banks advance towards a winding centreline, including at the far end.
+  const width=1-ice;
+  for(const side of [-1,1]){
+    for(let i=0;i<=36;i++){
+      const v=side===-1?i/36:1-i/36;
+      const mid=307+v*145+24*Math.sin(v*8);
+      const half=width*(195+v*93+14*Math.sin(v*21+side));
+      c.lineTo(mid+side*half,298+68*v);
+    }
+  }
+  c.closePath();
 }
 
