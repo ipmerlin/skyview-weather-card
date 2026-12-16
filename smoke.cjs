@@ -141,6 +141,29 @@ for(const width of [320,720]){
   assert(await current.evaluate(e=>e.festive&&e.surface.ice===1));
   await p.waitForTimeout(200);
   await dialog.screenshot({path:'holiday-'+width+'.local.png'});
+  // Cross two swim boundaries without a weather refresh or manual cache reset.
+  await preset.selectOption('1');
+  const lakeScenes=await current.evaluate(async e=>{
+    e.t=9;e.draw();
+    await Promise.all(['shore','boat','winterbirds'].map(key=>e.plates[key].decode()));
+    const proto=CanvasRenderingContext2D.prototype,draw=proto.drawImage;
+    let seen;
+    proto.drawImage=function(image,...args){
+      if(image===e.plates.boat)seen.boat=true;
+      if(image===e.plates.winterbirds)seen.swans=true;
+      if(image===e.plates.shore&&args[4]===149)seen.camp=true;
+      return draw.call(this,image,...args);
+    };
+    try{
+      return [[9,'boat'],[12,null],[45,null],[81,null],[82,null,false]].map(([t,feature,swans=true])=>{
+        seen={boat:false,swans:false,camp:false};
+        e.t=t;e.feature=feature;e.cfg.show_swans=swans;e.draw();
+        return seen;
+      });
+    }finally{proto.drawImage=draw;delete e.cfg.show_swans}
+  });
+  const boating={boat:true,swans:false,camp:false},swimming={boat:false,swans:true,camp:true};
+  assert.deepEqual(lakeScenes,[boating,swimming,boating,swimming,boating]);
   // Check both rendering layers, including the transition at 7 m/s.
   await preset.selectOption('19');
   for(const [speed,boat,camp] of [[7,false,true],[6,true,false],[10,false,false],[7,false,true]]){

@@ -7,7 +7,7 @@ function summerVisitors(card){
   if(card.model.unavailable||card.season!=='summer')return null;
   const {kind,wind,elev}=card.model;
   const fair=fairWeather(kind);
-  if(enabled(card,'boat')&&fair&&elev>0&&Math.abs(wind)<7&&!card.surface.ice)return 'boat';
+  if(card.swim==null&&enabled(card,'boat')&&fair&&elev>0&&Math.abs(wind)<7&&!card.surface.ice)return 'boat';
   return (fair||kind==='fog')&&Math.abs(wind)<10?'camp':null;
 }
 

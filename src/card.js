@@ -333,6 +333,16 @@ class Skyview extends HTMLElement {
       }
     }
     const d=Math.min(devicePixelRatio,this.cfg.eco?1:2);
+    this.swim=swanProgress(this);
+    const visitors=summerVisitors(this);
+    if(visitors!==this.visitors){
+      this.visitors=visitors;
+      this.layers=null;
+    }
+    // A weather snapshot can still contain the previous occupants of the lake.
+    const lakeSubject=this.swim!=null?'swans':visitors==='boat'?'boat':null;
+    if(this.transition?.subject&&lakeSubject&&this.transition.subject!==lakeSubject)this.transition=null;
+    this.lakeSubject=lakeSubject;
     if(this.wasDriving!==driving(this)){this.wasDriving=driving(this);this.layers=null}
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}

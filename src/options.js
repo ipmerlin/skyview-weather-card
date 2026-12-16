@@ -42,7 +42,7 @@ function observeScene(card,now,old){
     snapshot.width=from.width;snapshot.height=from.height;
     if(snapshot.width&&snapshot.height){
       snapshot.getContext('2d').drawImage(from,0,0);
-      card.transition={snapshot,start:t};
+      card.transition={snapshot,start:t,subject:card.lakeSubject};
     }
   }
   const temp=card.surface.temperature;

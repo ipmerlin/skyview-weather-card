@@ -95,10 +95,17 @@ function snowTracks(c,card,visit){
   }
   c.restore();
 }
-function swanFamily(c,card){
-  const period=card.isPreview?40:eventInterval(card,'swans');
-  const f=wrap(card.t-(card.isPreview?0:21),period)/39;
-  if(f>1)return;
+// Reserve the water for the whole swim, including the fades at both ends.
+function swanProgress(card){
+  const {season,model:{kind,elev,wind,unavailable}}=card;
+  if(unavailable||!enabled(card,'swans')||card.feature==='boat'||
+    (season!=='summer'&&season!=='spring')||elev<=0||!fairWeather(kind)||
+    card.surface.ice||Math.abs(wind)>=5)return null;
+  const period=card.isPreview?(card.feature==='swans'?40:72):eventInterval(card,'swans');
+  const age=wrap(card.t-(card.isPreview?0:21),period);
+  return age<39?age/39:null;
+}
+function swanFamily(c,card,f){
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
   c.save();c.globalAlpha=clamp(Math.min(f,1-f)*9);
@@ -128,7 +135,7 @@ function nature(c,w,h,card){
     }
     c.restore();
   }
-  if(enabled(card,'swans')&&(summer||season==='spring')&&elev>0&&fair&&!ice&&Math.abs(wind)<5)swanFamily(c,card);
+  if(card.swim!=null)swanFamily(c,card,card.swim);
   if(enabled(card,'mist')&&!ice&&(feature==='mist'||(a.humidity>=85&&['Рассвет','Утро'].includes(period)&&Math.abs(wind)<4))){
     c.save();c.scale(1,.17);
     for(let i=0;i<13;i++)flare(c,i*58-26+32*Math.sin(t*.11+i),1740+45*Math.cos(i),120,'#ecf6ff64');

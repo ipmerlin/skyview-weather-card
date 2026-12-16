@@ -1,7 +1,7 @@
 // The preview is a separate, local Skyview instance with synthetic states.
 const sceneList=[
   ['Звёзды и комета','summer','night','clear',4.9,5],
-  ['Лодка и всплеск рыбы','summer','day','clear',8.55,3],
+  ['Лодка и всплеск рыбы','summer','day','clear',8.55,3,2,null,null,'boat'],
   ['Коньки и дым из трубы','winter','day','clear',5,1],
   ['Стая птиц','spring','morning','clear',5,2],
   ['Волны на озере','autumn','day','windy',2,3],
