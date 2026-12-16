@@ -1,13 +1,13 @@
 const lampPositions=[461,571];
 function hasCamp(card){
-  return card.season==='summer'&&card.cfg.effects!==false;
+  return card.season==='summer'&&enabled(card,'camp');
 }
 // One destination for the same pair in both the cached shore and animated lake.
 function summerVisitors(card){
-  if(!hasCamp(card)||card.model.unavailable)return null;
+  if(card.model.unavailable||card.season!=='summer')return null;
   const {kind,wind,elev}=card.model;
   const fair=fairWeather(kind);
-  if(fair&&elev>0&&Math.abs(wind)<7&&!card.surface.ice)return 'boat';
+  if(enabled(card,'boat')&&fair&&elev>0&&Math.abs(wind)<7&&!card.surface.ice)return 'boat';
   return (fair||kind==='fog')&&Math.abs(wind)<10?'camp':null;
 }
 
@@ -25,7 +25,7 @@ function shoreObjects(c,w,h,card){
     oval(c,x,282,4.2,1.1,'#0b111c73');
     photo(18,16,257,1238,x-5.3,255,10.6,28);
   }
-  if(card.cabin.present){
+  if(card.cabin.present&&!driving(card)){
     oval(c,545,286,21,2.4,'#080e1785');
     photo(280,36,948,389,524,270,42,17.4);
   }

@@ -15,7 +15,7 @@ function flare(c,x,y,r,color){
   disc(c,x,y,r,g);
 }
 function starlight(c,t,points,preview,card){
-  for(let i=0;i<32;i++){
+  for(let i=0;i<32&&card.cfg?.show_stars!==false;i++){
     const [u,v,z]=points[i],x=u*620,y=v*170;
     const pulse=.5+.5*Math.sin(t*(1+z*2)+i*31);
     c.globalAlpha=.25+.7*pulse;
@@ -27,7 +27,9 @@ function starlight(c,t,points,preview,card){
     }
   }
   for(const comet of [true,false]){
-    const period=comet?(preview?15:163):(preview?4:27);
+    const key=comet?'comet':'meteor';
+    if(card.cfg&&!enabled(card,key))continue;
+    const period=preview?(comet?15:4):card.cfg?eventInterval(card,key):(comet?163:27);
     const age=t-(comet?(preview?0:15):(preview?1:4));
     const f=wrap(age,period)/(comet?(preview?14.5:24):.95);
     if(age<0||f>1)continue;
@@ -71,7 +73,8 @@ const flock=[
   [67,-27,.74,2.68,.74],[82,32,.89,2.51,.45]
 ];
 function birds(c,t,preview,card){
-  const age=wrap(t,preview?14:47);
+  if(card.season==='winter')return winterBirds(c,card);
+  const age=wrap(t,preview?14:eventInterval(card,'birds'));
   if(age>13)return;
   const atlas=loadPlate(card,'birds');
   if(!atlas.naturalWidth)return;
@@ -149,8 +152,8 @@ function water(c,t,wind,points,night){
   }
   c.restore();
 }
-function splash(c,t,preview,summer){
-  const period=preview?7:39,age=wrap(t-2,period);
+function splash(c,t,preview,summer,card){
+  const period=preview?7:eventInterval(card,'fish'),age=wrap(t-2,period);
   if(age>2.3)return;
   const start=t-age;
   let x=310+Math.sin(Math.floor((t-2)/period)*17)*46;
@@ -279,7 +282,7 @@ function fairWeather(kind){
 function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
   if(unavailable||card.cfg.effects===false){
-    if(layer==='lake'&&card.cabin.heating===true){
+    if(layer==='lake'&&card.cfg.show_smoke!==false&&card.cabin.heating===true){
       c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,elev<0);c.restore();
     }
     return;
@@ -289,9 +292,9 @@ function sceneEffects(c,w,h,card,layer){
   const calm=fair&&Math.abs(wind)<7;
   const t=card.t,preview=card.cfg.preview_effects===true;
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
-  if(layer==='sky'||layer==='air')flyBy(c,card,layer);
+  if((layer==='sky'||layer==='air')&&enabled(card,'aircraft'))flyBy(c,card,layer);
   if(layer==='sky'&&elev< -6&&cover<.45&&fair){
-    if(winter)aurora(c,card);
+    if(winter&&enabled(card,'aurora'))aurora(c,card);
     if(card.moonDisk){
       const {x,y,r}=card.moonDisk;
       c.beginPath();c.rect(0,0,620,365);
@@ -300,18 +303,19 @@ function sceneEffects(c,w,h,card,layer){
     }
     starlight(c,t,card.points,preview,card);
   }
-  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight)birds(c,t,preview,card);
+  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight&&enabled(card,'birds'))birds(c,t,preview,card);
   if(layer==='lake'){
-    const visit=winter?wildlifeVisit(card):null;
+    const visit=winter&&enabled(card,'wildlife')?wildlifeVisit(card):null;
+    if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);
     if(visit)winterWildlife(c,card,visit);
-    if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
-    if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
+    if(enabled(card,'smoke')&&(card.cabin.heating??(winter&&!card.model.storm)))chimney(c,t,wind,elev<0);
+    if(enabled(card,'waves')&&!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
     if(calm&&elev>0){
-      if(winter&&card.surface.ice>.73&&!visit)skaters(c,t,loadPlate(card,'skate'));
+      if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
         if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));
-        splash(c,t,preview,boating);
+        if(enabled(card,'fish'))splash(c,t,preview,boating,card);
       }
     }
   }

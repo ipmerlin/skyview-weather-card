@@ -141,7 +141,7 @@ class Skyview extends HTMLElement {
       footer{margin-top:auto;padding-top:20px;gap:4cqw;width:100%;flex-wrap:wrap;font-size:clamp(12px,3cqw,17px)}
       svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#phase{margin-left:auto}
       @container(max-width:370px){#phase b{display:none}}b{font-weight:inherit}
-      ${demoCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
+      ${demoCSS}${forecastCSS}</style><ha-card><button type="button" id="weather"><canvas id="scene" aria-hidden="true"></canvas>
       <div id="title"></div><div id="temp"></div><div id="condition"></div>
       <footer><span><svg viewBox="0 0 24 24"><path d="M12 2Q5 11 5 15a7 7 0 0 0 14 0Q19 11 12 2Z"/></svg><b id="humidity"></b></span>
       <span><svg viewBox="0 0 24 24"><path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M4 16h10a3 3 0 1 1-3 3"/></svg><b id="speed"></b></span>
@@ -152,7 +152,7 @@ class Skyview extends HTMLElement {
       e.stopPropagation();
       if(this.ha&&this.cfg?.demo===true&&!this.isPreview)openDemo(this);
     };
-    this.el('#weather').onclick=()=>this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:this.cfg.entity},bubbles:true,composed:true}));
+    this.el('#weather').onclick=()=>{if(!this.isPreview)hourlyForecast(this)};
     this.pic=new Image();
     this.motion=matchMedia('(prefers-reduced-motion: reduce)');
     this.watch=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.run()});
@@ -168,7 +168,7 @@ class Skyview extends HTMLElement {
     this.refresh();
   }
   disconnectedCallback(){
-    this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);
+    this.closeForecast?.();this.closeDemo?.();this.watch.disconnect();this.resize.disconnect();clearInterval(this.timer);
     document.removeEventListener('visibilitychange',this.run);
     this.motion.removeEventListener('change',this.run);
     cancelAnimationFrame(this.frame);
@@ -184,9 +184,13 @@ class Skyview extends HTMLElement {
     this.season=season;
     this.festive=this.isPreview?season==='winter'&&this.previewHoliday:isHoliday(now,this.ha.config.time_zone);
     this.pic=loadPlate(this,season);
+    const oldModel=this.model;
     this.layers=null; const m=this.model=sample(this.ha,this.cfg,now);
     this.cabin=cabinState(this);
     updateSurface(this,now.getTime());
+    observeScene(this,now,oldModel);
+    this.holiday=this.festive;
+    this.festive=this.festive&&enabled(this,'decor');
     if(this.isPreview){
       m.luna=this.cycleMoon??{altitude:m.elev<0 ? .72 : -1,azimuth:-.5};
     }
@@ -202,13 +206,13 @@ class Skyview extends HTMLElement {
   }
   run=()=>{
     cancelAnimationFrame(this.frame);
-    if(this.closeDemo||!this.isConnected||!this.visible||document.hidden||!this.model)return;
+    if(this.closeForecast||this.closeDemo||!this.isConnected||!this.visible||document.hidden||!this.model)return;
     this.draw();
     if(this.motion.matches||this.cfg.animate===false)return;
     let last=performance.now();
     const tick=now=>{
-      if(this.motion.matches||this.closeDemo||!this.isConnected||!this.visible||document.hidden||this.cfg.animate===false)return;
-      if(now-last>=40){this.t+=Math.min(.15,(now-last)/1000);last=now;this.draw()}
+      if(this.motion.matches||this.closeForecast||this.closeDemo||!this.isConnected||!this.visible||document.hidden||this.cfg.animate===false)return;
+      if(now-last>=(this.cfg.eco?84:40)){this.t+=Math.min(.15,(now-last)/1000);last=now;this.draw()}
       this.frame=requestAnimationFrame(tick);
     };
     this.frame=requestAnimationFrame(tick);
@@ -237,6 +241,7 @@ class Skyview extends HTMLElement {
     gradient.addColorStop(.63,rgb(shade([24,49,89],[137,209,249],[255,144,90])));
     gradient.addColorStop(1,rgb(shade([62,94,134],[243,250,255],[255,222,140])));
     sky.fillStyle=gradient;sky.fillRect(0,0,w,h);
+    if(enabled(this,'galaxy'))milkyWay(sky,w,h,this);
     this.moonDisk=null;
     const lunar=lunarDisc(this,p,south);
     const icon=this.el('#phase canvas').getContext('2d');
@@ -268,7 +273,7 @@ class Skyview extends HTMLElement {
       sky.globalAlpha=1;
     }
     if(cover<.95) body(light.sun,false);
-    if(elev<0&&cover<.85) for(const [u,v,z] of this.points){
+    if(this.cfg.show_stars!==false&&elev<0&&cover<.85) for(const [u,v,z] of this.points){
       const x=u*w,y=v*h*.64,m=this.moonDisk;
       if(m&&Math.hypot(x-m.x,y-m.y)<m.r+1)continue;
       disc(sky,x,y,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9))+')');
@@ -283,6 +288,7 @@ class Skyview extends HTMLElement {
       land.fillStyle='rgba(245,121,59,'+glow*.23+')';
       land.fillRect(0,0,w,h);
       shadeTerrain(land,w,h,light);
+      if(enabled(this,'peaks'))alpenglow(land,w,h,this);
       land.globalCompositeOperation='lighter';
       // Retain reflected skylight on glass, metal and fabric at small display sizes.
       land.globalAlpha=.22+.09*(1-day);
@@ -320,7 +326,8 @@ class Skyview extends HTMLElement {
         this.layers=null;
       }
     }
-    const d=Math.min(devicePixelRatio,2);
+    const d=Math.min(devicePixelRatio,this.cfg.eco?1:2);
+    if(this.wasDriving!==driving(this)){this.wasDriving=driving(this);this.layers=null}
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
       this.backdrop(w,h,d);
@@ -329,6 +336,7 @@ class Skyview extends HTMLElement {
     const {wind,kind:k,storm,cover,elev}=this.model,t=this.t;
     c.setTransform(d,0,0,d,0,0);
     c.drawImage(sky,0,0,w,h);
+    this.auroraStrength=0;
     sceneEffects(c,w,h,this,'sky');
     const drift=wind*1.6+Math.sign(wind||1)*1.8;
     for(let i=0;i<3&&cover>0;i++){
@@ -338,22 +346,28 @@ class Skyview extends HTMLElement {
       c.drawImage(cloud,x,-i*h*.09,span,h*.8);
     }
     c.globalAlpha=1;
-    sunbeams(c,w,h,this.light,cover,t,wind);
+    if(this.cfg.effects!==false&&!this.model.unavailable)skyWeather(c,w,h,this);
+    if(this.cfg.show_rays!==false)sunbeams(c,w,h,this.light,cover,t,wind);
     sceneEffects(c,w,h,this,'air');
-    const flash=storm?lightning(c,w,h,this):0;
+    const flash=storm&&this.cfg.show_bolt!==false?lightning(c,w,h,this):0;
     c.drawImage(land,0,0,w,h);
     if(this.cfg.effects!==false){
-      if(this.season==='winter'&&!this.model.unavailable)avalanche(c,w,h,this);
-      vegetation(c,w,h,this);
+      if(this.season==='winter'&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
+      if(enabled(this,'trees'))vegetation(c,w,h,this);
     }
     if(this.festive)holidayTree(c,w,h,this);
-    ripples(c,w,h,this,land);
+    if(enabled(this,'waves'))ripples(c,w,h,this,land);
     lightPath(c,w,h,this.light,this);
     sceneEffects(c,w,h,this,'lake');
+    if(this.cabin.present){c.save();c.scale(w/620,h/365);arrival(c,this);c.restore()}
     shoreDetails(c,w,h,this);
+    if(this.cfg.effects!==false&&!this.model.unavailable){
+      nature(c,w,h,this);
+      village(c,w,h,this);
+    }
     const blizzard=k==='blizzard', snow=k==='snowy'||blizzard, mixed=k==='snowy-rainy';
     const rain=['rainy','pouring','lightning-rainy'].includes(k);
-    if(k==='fog'||blizzard){
+    if((k==='fog'||blizzard)&&this.cfg.show_fog!==false){
       const haze=c.createLinearGradient(0,0,0,h);
       haze.addColorStop(0,'#b3c9d015');haze.addColorStop(.58,'#b4c6d9bb');haze.addColorStop(1,'#b4c6d922');
       c.globalAlpha=elev<0?.55:1;c.fillStyle=haze;c.fillRect(0,0,w,h);c.globalAlpha=1;
@@ -363,10 +377,10 @@ class Skyview extends HTMLElement {
     }
     const gust=1+.22*Math.sin(t*1.6);
     const air=wind*15*gust;
-    const count=blizzard||k==='pouring'?350:snow||rain||mixed||k==='hail'?132:Math.abs(wind)>5?28:0;
-    for(let i=0;i<count;i++){
+    const count=this.cfg.show_precipitation===false?0:blizzard||k==='pouring'?350:snow||rain||mixed||k==='hail'?132:Math.abs(wind)>5?28:0;
+    for(let i=0;i<count;i+=this.cfg.eco?2:1){
       const [u,v,z]=this.points[i], depth=.25+z;
-      const flake=snow||(mixed&&i%2===0);
+      const flake=snow||(mixed&&(this.cfg.eco?i%4:i%2)===0);
       const dy=flake?52:k==='hail'?360:rain||mixed?510:5;
       const x=wrap(u*w+depth*(wind*15*t-2*wind*Math.cos(t*1.6))+(flake?10*Math.sin(t*2+i):0),w+40)-20;
       const y=wrap(v*h+t*dy*depth,h+40)-20;
@@ -378,8 +392,9 @@ class Skyview extends HTMLElement {
         c.lineTo(x+air*depth*.037,y+dy*depth*.037);c.stroke();
       }
     }
-    if(rain&&this.cfg.effects!==false)glassRain(c,w,h,this,k==='pouring');
+    if(rain&&enabled(this,'glass'))glassRain(c,w,h,this,k==='pouring');
     else this.drops=null;
+    blendScene(c,w,h,this);
   }
 }
 if(!customElements.get(tag)){

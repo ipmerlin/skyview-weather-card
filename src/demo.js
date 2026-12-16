@@ -30,7 +30,23 @@ const sceneList=[
   ['Северное сияние','winter','night','clear',5,1],
   ['Лавина в горах','winter','day','clear',2.8,2],
   ['Пролёт самолёта','summer','day','clear',5,2],
-  ['Вертолёт над долиной','autumn','morning','clear',8,3]
+  ['Вертолёт над долиной','autumn','morning','clear',8,3],
+  ['Серые вороны','winter','day','clear',5,1,2,null,null,'crows'],
+  ['Большие синицы','winter','morning','clear',5,1,2,null,null,'tits'],
+  ['Лебеди с птенцами','spring','day','clear',9,2,2,null,null,'swans'],
+  ['Светлячки','summer','night','clear',4,3,1,null,null,'fireflies'],
+  ['Дымка над водой','summer','dawn','clear',2,3,1,null,null,'mist'],
+  ['Радуга после дождя','spring','morning','partlycloudy',2,3,2,null,null,'rainbow'],
+  ['Листопад','autumn','day','clear',3,2,5],
+  ['Снег с ветвей','winter','day','cloudy',1,3,8],
+  ['Сосульки','winter','morning','clear',1,2,1,null,null,'icicles'],
+  ['За дровами','winter','day','clear',3,2,2,null,null,'walker'],
+  ['Собака во дворе','spring','day','clear',2,2,2,null,null,'dog'],
+  ['Мангал','summer','day','clear',3,2,2,null,null,'grill'],
+  ['Млечный Путь и спутник','summer','night','clear',14,0],
+  ['День рождения','spring','day','clear',4,2,2,null,null,'balloons'],
+  ['Морозный приезд','winter','sunset','clear',1,3,2,null,null,'arrival'],
+  ['Новогодний салют','winter','night','clear',1.45,0,2,null,null,'fireworks']
 ];
 const seasonLabels={winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'};
 const times={dawn:['Рассвет',2,86],morning:['Утро',10,112],day:['День',52,166],sunset:['Закат',2,258],night:['Ночь',-25,315]};
@@ -136,11 +152,13 @@ function openDemo(host){
   function choose(i){
     endCycle();
     index=wrap(i,sceneList.length);preset.value=String(index);
-    preview.previewVisit=sceneList[index][0]==='Приезд на дачу';
+    preview.feature=sceneList[index][9];
+    preview.tracks=[];
+    preview.previewVisit=preview.feature==='arrival'||sceneList[index][0]==='Приезд на дачу';
     preview.previewFlight=({'Пролёт самолёта':'jet','Вертолёт над долиной':'helicopter'})[sceneList[index][0]];
     preview.showAurora=sceneList[index][0]==='Северное сияние';
     preview.showAvalanche=sceneList[index][0]==='Лавина в горах';
-    preview.previewHoliday=sceneList[index][0]==='Новый год';
+    preview.previewHoliday=preview.feature==='fireworks'||sceneList[index][0]==='Новый год';
     const [,s,t,k,start,p,wind,animal]=sceneList[index];
     preview.previewAnimal=animal;
     preview.winterTemp=sceneList[index][8];
@@ -198,6 +216,11 @@ function openDemo(host){
       cycleFrame=requestAnimationFrame(tick);
     }
   }
+  function resetFeature(){
+    preview.feature=null;preview.previewFlight=null;preview.previewVisit=false;
+    preview.showAurora=false;preview.showAvalanche=false;preview.previewHoliday=false;
+    preview.previewAnimal=null;preview.tracks=[];preview.winterTemp=undefined;
+  }
   function endCycle(){
     setPlaying(false);preview.cycleMoon=null;time.disabled=false;
     el('timeline').hidden=true;el('cycle').textContent='Сутки за 60 с';
@@ -205,7 +228,7 @@ function openDemo(host){
   }
   el('cycle').onclick=()=>{
     if(active()){endCycle();show(4);return}
-    autoplay(false);preset.value='manual';minutes=0;time.disabled=true;
+    resetFeature();autoplay(false);preset.value='manual';minutes=0;time.disabled=true;
     el('timeline').hidden=false;el('cycle').textContent='К сценам';
     el('cycle').setAttribute('aria-pressed','true');
     paintTime();setPlaying(true);
@@ -225,7 +248,7 @@ function openDemo(host){
   };
   for(const control of [season,time,weather,phase])control.onchange=()=>{
     if(control===weather)manualWind=undefined;
-    preview.winterTemp=undefined;
+    resetFeature();
     autoplay(false);preset.value='manual';
     if(active()){paintTime();return}
     show(weather.value.startsWith('lightning')?5:time.value==='night'?4.9:8.55);

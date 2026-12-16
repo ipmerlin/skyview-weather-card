@@ -34,9 +34,20 @@ class SkyviewEditor extends HTMLElement {
         entity('heating_entity','Отопление · дым из трубы',['climate','switch','input_boolean','binary_sensor'])
       ]:[]),
       toggle('animate','Анимация'),toggle('effects','Дополнительные эффекты'),
-      toggle('demo','Показывать кнопку «Демо»')
+      toggle('hourly','Почасовой прогноз по нажатию'),
+      toggle('smooth_weather','Плавная смена погоды'),toggle('eco','Экономия ресурсов'),
+      {name:'birthday',label:'День рождения · ММ-ДД',selector:{text:{}}},
+      toggle('demo','Показывать кнопку «Демо»'),
+      toggle('detail_settings','Настроить эффекты по отдельности'),
+      ...(config.detail_settings?Object.entries(options).map(([key,label])=>toggle('show_'+key,label)):[]),
+      toggle('timing_settings','Настроить интервалы событий'),
+      ...(config.timing_settings?Object.keys(intervals).map(key=>({name:key+'_interval',label:options[key]+' · интервал, с',
+        selector:{number:{min:key==='aurora'?45:key==='swans'?40:30,max:3600,step:1,mode:'box'}}})):[])
     ];
-    this.form.data={animate:true,effects:true,home_integration:false,demo:false,...config};
+    this.form.data={hourly:true,smooth_weather:true,eco:false,
+      ...(config.detail_settings?Object.fromEntries(Object.keys(options).map(k=>['show_'+k,true])):{}),
+      ...(config.timing_settings?Object.fromEntries(Object.entries(intervals).map(([k,v])=>[k+'_interval',v])):{}),
+      animate:true,effects:true,home_integration:false,demo:false,...config};
   }
 }
 function cabinState(card){

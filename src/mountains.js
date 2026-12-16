@@ -5,7 +5,7 @@ function aurora(c,card){
   if(isPreview&&!showAurora)return;
   const age=isPreview?t:t-8;
   if(age<0)return;
-  const f=wrap(age,isPreview?24:151)/(isPreview?24:39);
+  const f=wrap(age,isPreview?24:eventInterval(card,'aurora'))/(isPreview?24:39);
   if(f>=1)return;
   const image=loadPlate(card,'aurora');
   if(!image.naturalWidth)return;
@@ -23,7 +23,7 @@ function aurora(c,card){
   }
   a.fillStyle=light;a.fillRect(0,0,960,384);
   c.save();
-  c.globalAlpha=clamp(Math.min(f,1-f)*6)*clamp((-card.model.elev-6)/6)*(1-card.model.cover);
+  card.auroraStrength=c.globalAlpha=clamp(Math.min(f,1-f)*6)*clamp((-card.model.elev-6)/6)*(1-card.model.cover);
   c.globalCompositeOperation='screen';
   c.drawImage(field,-42+18*Math.sin(t*.18),-43,704,282);
   c.restore();
@@ -37,7 +37,7 @@ function avalanche(c,w,h,card){
   if(isPreview&&!card.showAvalanche)return;
   const elapsed=isPreview?t:t-42;
   if(elapsed<0)return;
-  const age=wrap(elapsed,isPreview?11:193);
+  const age=wrap(elapsed,isPreview?11:eventInterval(card,'avalanche'));
   if(age>=9)return;
   const image=loadPlate(card,'powder');
   if(!image.naturalWidth)return;

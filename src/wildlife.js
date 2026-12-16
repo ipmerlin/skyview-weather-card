@@ -13,10 +13,11 @@ function wildlifeVisit(card){
     return card.previewAnimal==null?null:{id:card.previewAnimal,age:wrap(card.t,14)};
   }
   // Use active viewing time, so a hidden dashboard cannot skip a visit.
+  const interval=card.cfg?eventInterval(card,'wildlife'):97;
   const elapsed=card.t-12;
-  if(elapsed<0||elapsed%97>=24)return null;
-  const visit=Math.floor(elapsed/97);
-  return {id:(Math.floor(card.points[0][0]*4)+visit)%4,age:elapsed%97};
+  if(elapsed<0||elapsed%interval>=24)return null;
+  const visit=Math.floor(elapsed/interval);
+  return {id:(Math.floor(card.points[0][0]*4)+visit)%4,age:elapsed%interval};
 }
 // Cross at a vertex of the water mask. Leave room for the leading paws.
 function wildlifePose({id,age},ice,preview){

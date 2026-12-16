@@ -28,7 +28,7 @@ for(const outdoor of [null,false,true]){
   assert.equal(new Set(panes).size,2);
   assert.equal(glows.length>0,outdoor===true);
 }
-const visit=require('node:vm').runInNewContext(require('fs').readFileSync('src/wildlife.js','utf8')+'\nwildlifeVisit');
+const visit=require('node:vm').runInNewContext(require('fs').readFileSync('src/wildlife.js','utf8')+'\nwildlifeVisit',{eventInterval:()=>97});
 const winterCard={model:{wind:2,kind:'sunny'},points:[[.31]]};
 const at=t=>visit({...winterCard,t});
 assert.equal(at(11.9),null);
@@ -54,7 +54,7 @@ assert.equal(visit({...winterCard,t:16,model:{wind:2,kind:'blizzard'}}),null);
 // In live mode visits suppress the skaters, including when the wildlife image is loading.
 const lake=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+
   '\n({draw:sceneEffects,stub:(animals,people)=>{winterWildlife=animals;skaters=people}})',
-  {wildlifeVisit:visit,loadPlate:()=>({})});
+  {enabled:()=>true,snowTracks(){},wildlifeVisit:visit,loadPlate:()=>({})});
 const drawn=[];
 lake.stub(()=>drawn.push('wild'),()=>drawn.push('skaters'));
 for(const t of [10,12,24,35.9,36]){
@@ -127,6 +127,7 @@ assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0
  assert.deepEqual(await state(true,'off','idle'),{light:false,heating:false,outdoor:false,present:false});
  await card.screenshot({path:'dark.local.png'});
  assert.deepEqual(await state(true,'on','heating'),{light:true,heating:true,outdoor:true,present:true});
+ assert(await card.evaluate(e=>e.arrived!=null));
  await card.screenshot({path:'lit.local.png'});
  for(const [id,value,key] of [['switch.yard','off','outdoor'],['zone.home','0','present']]){
    assert.strictEqual(await card.evaluate((e,[id,value,key])=>{
@@ -154,6 +155,29 @@ assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0
  await scene(6);
  await card.evaluate(e=>{e.t=6.045;e.draw()});
  await card.screenshot({path:'bolt.local.png'});
+ assert(await card.evaluate(e=>{
+   const editor=e.constructor.getConfigElement();
+   editor.setConfig({...e.cfg,detail_settings:true,timing_settings:true});
+   const keys=editor.form.schema.map(x=>x.name);
+   return ['show_birds','show_tracks','wildlife_interval','aircraft_interval','eco','hourly'].every(k=>keys.includes(k));
+ }));
+ await card.evaluate(e=>{
+   e.setConfig({...e.cfg,eco:true});
+   e.hass={...e.ha,callWS:async req=>{
+     e.lastRequest=req;
+     return {response:{'weather.home':{forecast:Array.from({length:26},(_,i)=>({
+       datetime:new Date(1800000000000+i*3600000).toISOString(),temperature:3,condition:'rainy',precipitation_probability:72
+     }))}}};
+   }};
+   e.el('#weather').click();
+ });
+ await card.locator('#hourly .hour').last().waitFor();
+ assert.equal(await card.locator('#hourly .hour').count(),25);
+ assert(await card.evaluate(e=>e.lastRequest.service==='get_forecasts'&&e.lastRequest.service_data.type==='hourly'&&e.lastRequest.target.entity_id==='weather.home'&&e.el('#hourly').textContent.includes('72%')));
+ await card.locator('#hourly header button').click();
+ await card.evaluate(e=>{e.hass={...e.ha,callWS:async()=>({})};e.el('#weather').click()});
+ assert.match(await card.locator('#hourly').innerText(),/недоступен/);
+ await card.locator('#hourly .more').click();
  assert.deepEqual(errors,[]);console.log('OK');
  }finally{await browser.close()}
 })();

@@ -7,10 +7,11 @@ function flightAt(card){
   if(demo&&!card.previewFlight)return null;
   const elapsed=card.t-(demo?0:24);
   if(elapsed<0)return null;
-  const index=Math.floor(elapsed/113);
+  const interval=card.cfg?eventInterval(card,'aircraft'):113;
+  const index=Math.floor(elapsed/interval);
   const helicopter=demo?card.previewFlight==='helicopter':(index+Math.floor(card.points[3][0]*2))%2===1;
   const duration=helicopter?18:11;
-  const age=elapsed%(demo?duration+3:113);
+  const age=elapsed%(demo?duration+3:interval);
   if(age>duration+(helicopter?0:2))return null;
   const direction=demo?(helicopter?-1:1):(card.points[(index+5)%card.points.length][0]<.5?-1:1);
   const progress=age/duration;
