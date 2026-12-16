@@ -1,0 +1,39 @@
+# Skyview Weather Card
+
+Animated Home Assistant dashboard card with a local landscape, dynamic sky and weather effects. Russian interface. Requires no external weather API.
+
+![Skyview Weather Card](https://raw.githubusercontent.com/ipmerlin/skyview-weather-card/main/preview.png)
+
+## Установка через HACS
+
+[Добавить репозиторий в HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=ipmerlin&repository=skyview-weather-card&category=plugin)
+
+1. Откройте ссылку выше или добавьте `https://github.com/ipmerlin/skyview-weather-card` в пользовательские репозитории HACS. Выберите тип «Панель» (Dashboard).
+2. Найдите Skyview Weather Card в HACS и скачайте её. Обновите страницу Home Assistant.
+3. Откройте редактирование панели и добавьте карточку вручную.
+
+```yaml
+type: custom:skyview-weather-card
+entity: weather.home
+name: Дом
+sun_entity: sun.sun
+moon_entity: sensor.moon_phase
+blizzard_speed: 10
+animate: true
+```
+
+Замените идентификаторы на свои. Нажатие на карточку открывает подробности погодной сущности. Если ресурс не добавился автоматически, зарегистрируйте `/hacsfiles/skyview-weather-card/skyview-weather-card.js` как модуль JavaScript.
+
+Для установки без HACS скачайте JS из [релиза](https://github.com/ipmerlin/skyview-weather-card/releases/latest), скопируйте в `/config/www/` и зарегистрируйте `/local/skyview-weather-card.js` как модуль JavaScript.
+
+## Как работает сцена
+
+- Карточка берёт состояние, температуру, влажность, облачность и ветер из `weather`. Дождь, ливень, снег, мокрый снег, туман, град и гроза меняют анимацию. При снеге и скорости ветра от `blizzard_speed` м/с включается метель. Это визуальная оценка.
+- Высота и азимут Солнца задают освещение и движение по небу. Фазу Луны задаёт интеграция Moon. Положение Луны и недостающие астрономические данные вычисляются по времени и координатам HA в браузере с помощью [SunCalc 1.9.0](src/SunCalc-LICENSE). Проекция на пейзаж условная.
+- При сплошной облачности светила скрыты. Фаза остаётся внизу, на узком экране виден только значок. Пейзаж постоянный, снег на земле не накапливается.
+- Анимация приостанавливается вне экрана. Параметр `animate: false` или системное ограничение движения отключает эффекты движения.
+- Для просмотра 14 тестовых сцен откройте `demo.html` из скачанного репозитория в браузере. Данные в демо условные.
+
+## Build
+
+Run `node build.mjs` with Node.js 20+ to regenerate the self-contained module in `dist/`. The landscape was generated with OpenAI ImageGen.

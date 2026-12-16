@@ -1,0 +1,16 @@
+import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
+const read = file => readFileSync('src/'+file,'utf8');
+const lib = read('suncalc.js').split('// export as Node')[0].replace('(function () {','const astro = (function () {');
+if(!lib.includes('const astro')) throw Error('Check SunCalc wrapper');
+mkdirSync('dist',{recursive:true});
+writeFileSync('dist/skyview-weather-card.js',`/* SunCalc
+${read('SunCalc-LICENSE')}
+*/
+(()=>{
+${lib}
+return SunCalc;
+}());
+const landscape = "data:image/webp;base64,${readFileSync('src/lake.webp').toString('base64')}";
+${read('card.js')}
+})();
+`);

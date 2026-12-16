@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Skyview Weather Card</title>
+<style>body{background:#101823;color:white;font:16px system-ui;margin:0}main{max-width:620px;margin:6vh auto;padding:10px}ha-card,skyview-weather-card{display:block;border-radius:22px;overflow:hidden}select{font:inherit;padding:10px;border-radius:10px;margin-bottom:16px}</style>
+<main><select aria-label="Сценарий"></select><skyview-weather-card></skyview-weather-card></main>
+<script src="dist/skyview-weather-card.js"></script>
+<script>
+const card=document.querySelector('skyview-weather-card'), menu=document.querySelector('select');
+const scenes=[
+ ['Закат','partlycloudy',4,14,30,18],['День','sunny',45,6,0,23],['Ночь','clear-night',-25,5,0,-3],
+ ['Снег','snowy',-3,9,85,-7],['Метель','snowy',10,55,100,-13],['Дождь','rainy',14,14,88,7],
+ ['Гроза','lightning-rainy',-8,20,100,11],['Туман','fog',2,3,68,6],['Ветер','windy',25,46,16,13],
+ ['Пасмурно','cloudy',-20,10.4,100,-6.9],['Ливень','pouring',10,15,99,10],['Град','hail',8,20,98,4],
+ ['Мокрый снег','snowy-rainy',5,9,90,1],['Рассвет','sunny',1,5,0,9]
+];
+scenes.forEach(([label],i)=>menu.add(new Option(label,i)));
+card.setConfig({entity:'weather.home'});
+menu.onchange=()=>{
+ const [label,state,elevation,wind_speed,cloud_coverage,temperature]=scenes[menu.value];
+ card.hass={config:{latitude:56,longitude:38},states:{
+ 'weather.home':{state,attributes:{temperature,temperature_unit:'°C',humidity:85,wind_speed,wind_speed_unit:'km/h',cloud_coverage}},
+ 'sun.sun':{attributes:{elevation,azimuth:label==='Рассвет'?90:230,rising:label==='Рассвет'}},
+ 'sensor.moon_phase':{state:label==='Ночь'?'full_moon':'waxing_crescent'}}};
+};
+menu.onchange();
+</script></html>
