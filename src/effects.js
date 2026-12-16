@@ -299,11 +299,12 @@ function sceneEffects(c,w,h,card,layer){
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
   if(layer==='lake'){
-    if(winter)winterWildlife(c,card);
+    const visit=winter?wildlifeVisit(card):null;
+    if(visit)winterWildlife(c,card,visit);
     if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
     if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
     if(calm&&elev>0){
-      if(winter&&card.surface.ice>.73&&card.previewAnimal==null)skaters(c,t,loadPlate(card,'skate'));
+      if(winter&&card.surface.ice>.73&&!visit)skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
         if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));

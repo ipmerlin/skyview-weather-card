@@ -450,16 +450,18 @@ function lakeOutline(c){
   c.lineTo(620,311);c.lineTo(620,365);c.lineTo(248,365);
   c.lineTo(230,342);c.lineTo(184,338);c.lineTo(139,320);c.closePath();
 }
+function channelEdge(v,ice,side){
+  const mid=307+v*145+24*Math.sin(v*8);
+  const half=(1-ice)*(195+v*93+14*Math.sin(v*21+side));
+  return mid+side*half;
+}
 function openChannel(c,ice){
   if(ice>=1)return;
   // Both banks advance towards a winding centreline, including at the far end.
-  const width=1-ice;
   for(const side of [-1,1]){
     for(let i=0;i<=36;i++){
       const v=side===-1?i/36:1-i/36;
-      const mid=307+v*145+24*Math.sin(v*8);
-      const half=width*(195+v*93+14*Math.sin(v*21+side));
-      c.lineTo(mid+side*half,298+68*v);
+      c.lineTo(channelEdge(v,ice,side),298+68*v);
     }
   }
   c.closePath();
@@ -1090,11 +1092,12 @@ function sceneEffects(c,w,h,card,layer){
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
   if(layer==='lake'){
-    if(winter)winterWildlife(c,card);
+    const visit=winter?wildlifeVisit(card):null;
+    if(visit)winterWildlife(c,card,visit);
     if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
     if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
     if(calm&&elev>0){
-      if(winter&&card.surface.ice>.73&&card.previewAnimal==null)skaters(c,t,loadPlate(card,'skate'));
+      if(winter&&card.surface.ice>.73&&!visit)skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
         if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));
@@ -1217,10 +1220,10 @@ function campfire(c,card,day,t){
 // Crop edges and paw baselines in the 1254 px source. Shorter animals
 // have a faster cadence and cover less ground on each stride.
 const wildlifeFrames=[
-  {top:76,base:275,edges:[0,326,636,953,1254],height:17,stride:22},
-  {top:388,base:573,edges:[0,324,632,945,1254],height:14,stride:17},
-  {top:699,base:864,edges:[0,317,631,944,1254],height:11,stride:13},
-  {top:995,base:1190,edges:[0,344,645,957,1254],height:10,stride:14}
+  {top:76,base:275,edges:[0,326,636,953,1254],height:14,stride:20},
+  {top:388,base:573,edges:[0,324,632,945,1254],height:10,stride:15},
+  {top:699,base:864,edges:[0,317,631,944,1254],height:7,stride:11},
+  {top:995,base:1190,edges:[0,344,645,957,1254],height:5.5,stride:12}
 ];
 function wildlifeVisit(card){
   const {kind,wind}=card.model;
@@ -1230,36 +1233,46 @@ function wildlifeVisit(card){
   }
   // Use active viewing time, so a hidden dashboard cannot skip a visit.
   const elapsed=card.t-12;
-  if(elapsed<0||elapsed%97>=14)return null;
+  if(elapsed<0||elapsed%97>=24)return null;
   const visit=Math.floor(elapsed/97);
   return {id:(Math.floor(card.points[0][0]*4)+visit)%4,age:elapsed%97};
 }
-function winterWildlife(c,card){
-  const visit=wildlifeVisit(card);
-  if(!visit)return;
+// Cross at a vertex of the water mask. Leave room for the leading paws.
+function wildlifePose({id,age},ice,preview){
+  const start=61, crossing=ice>=1, v=6/36;
+  const margin=wildlifeFrames[id].height*.91+1;
+  const stop=ice<.25?141-margin:channelEdge(v,ice,-1)-margin;
+  const f=age/(preview?14:24);
+  const returning=!crossing&&f>.5;
+  const progress=crossing?f:Math.min(1,Math.min(f,1-f)/.44);
+  const x=start+((crossing?466:stop)-start)*progress;
+  // Descend from the forest, stay on the ice, then climb the opposite bank.
+  const approach=clamp((x-start)/80),climb=clamp((x-377)/89);
+  const y=287+(298+68*v-287)*Math.sin(approach*Math.PI/2)-21*climb*climb;
+  const size=.82+.18*clamp((y-287)/22);
+  return {x,y,size,returning,rest:!crossing&&progress===1,
+    fade:clamp(Math.min(f,1-f)*12),distance:x-start};
+}
+function winterWildlife(c,card,visit){
   const atlas=loadPlate(card,'wild');
   if(!atlas.naturalWidth)return;
-  const {id,age}=visit,animal=wildlifeFrames[id];
+  const {id}=visit,animal=wildlifeFrames[id];
   const {top,base,edges,height,stride}=animal;
-  const walk=Math.min(age,14-age,5.5);
-  const distance=walk*16;
-  const phase=wrap(distance/stride,1);
-  const rest=walk>=5.5,returning=age>7.5;
+  const {x,y,fade,size,distance,rest,returning}=wildlifePose(visit,card.surface.ice,card.isPreview);
+  const phase=wrap((returning?-distance:distance)/stride,1);
   const hare=id===3;
   const frame=rest?(hare?2:1):Math.floor(phase*4);
   const hop=hare&&!rest?Math.max(0,Math.sin(tau*(phase+.14))):0;
-  const x=61+distance,y=287+9*Math.sin(walk*.285);
   const k=atlas.naturalWidth/1254;
   const sx=edges[frame],sw=edges[frame+1]-sx;
   const h=base-top,w=sw*height/h;
-  const fade=clamp(walk/1.5);
-  c.save();c.translate(x,y);
+  c.save();c.translate(x,y);c.scale(size,size);
   c.globalAlpha=fade;
   oval(c,0,0,w*.45,1.3,'#10233a65');
   if(returning)c.scale(-1,1);
   c.globalAlpha=fade*(.54+.46*card.light.day);
   c.shadowColor='#081222aa';c.shadowBlur=1.6;c.shadowOffsetY=.7;
-  const lift=hop*3+(rest?0:.28*Math.sin(phase*2*tau));
+  const lift=hop*1.6+(rest?0:.28*Math.sin(phase*2*tau));
   c.drawImage(atlas,sx*k,top*k,sw*k,h*k,-w/2,-height-lift,w,height);
   c.restore();
 }
@@ -1291,7 +1304,8 @@ const sceneList=[
   ['Медведь у озера','winter','day','clear',4,2,2,0],
   ['Волк на берегу','winter','morning','partlycloudy',4,3,2,1],
   ['Лиса на снегу','winter','day','clear',4,2,2,2],
-  ['Заяц-беляк','winter','day','cloudy',4,1,2,3]
+  ['Заяц-беляк','winter','day','cloudy',4,1,2,3],
+  ['Лиса у полыньи','winter','day','clear',5,2,2,2,-2]
 ];
 const seasonLabels={winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'};
 const times={dawn:['Рассвет',2,86],morning:['Утро',10,112],day:['День',52,166],sunset:['Закат',2,258],night:['Ночь',-25,315]};
@@ -1385,7 +1399,7 @@ function openDemo(host){
     if(wind_speed<10&&state==='blizzard')state='snowy';
     const cooling=position?3+3*Math.cos((minutes-180)*tau/1440):(night?6:0);
     const temperature=({snowy:-5,blizzard:-13,'snowy-rainy':1,hail:6})[state]??
-      ({spring:14,summer:25,autumn:10,winter:-6}[season.value]-cooling);
+      ({spring:14,summer:25,autumn:10,winter:preview.winterTemp??-6}[season.value]-cooling);
     if(start!=null)preview.t=start;
     preview.hass={config:host.ha.config,states:{
       'weather.preview':{state,attributes:{temperature,temperature_unit:'°C',humidity:Math.round(52+cloud_coverage*.42),wind_speed,wind_speed_unit:'m/s',cloud_coverage}},
@@ -1401,6 +1415,7 @@ function openDemo(host){
     preview.previewHoliday=sceneList[index][0]==='Новый год';
     const [,s,t,k,start,p,wind,animal]=sceneList[index];
     preview.previewAnimal=animal;
+    preview.winterTemp=sceneList[index][8];
     manualWind=wind;
     season.value=s;time.value=t;weather.value=k;phase.value=String(p);
     show(start);
@@ -1482,6 +1497,7 @@ function openDemo(host){
   };
   for(const control of [season,time,weather,phase])control.onchange=()=>{
     if(control===weather)manualWind=undefined;
+    preview.winterTemp=undefined;
     autoplay(false);preset.value='manual';
     if(active()){paintTime();return}
     show(weather.value.startsWith('lightning')?5:time.value==='night'?4.9:8.55);

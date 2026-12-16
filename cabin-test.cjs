@@ -32,9 +32,33 @@ const visit=require('node:vm').runInNewContext(require('fs').readFileSync('src/w
 const winterCard={model:{wind:2,kind:'sunny'},points:[[.31]]};
 const at=t=>visit({...winterCard,t});
 assert.equal(at(11.9),null);
-assert.equal(at(26),null);
+assert.equal(at(36),null);
+const pose=require('node:vm').runInNewContext(['surface','wildlife'].map(name=>require('fs').readFileSync('src/'+name+'.js','utf8')).join('\n')+'\nwildlifePose',{clamp:n=>Math.min(1,Math.max(0,n))});
+for(let id=0;id<4;id++){
+  for(const ice of [0,.25,.5,.88,.999,1]){
+    const path=Array.from({length:25},(_,age)=>pose({age,id},ice,false));
+    if(ice===1){
+      assert(path.every((p,i)=>!i||p.x>path[i-1].x));
+      assert(path[24].x>404&&path[24].y<305);
+    }else{
+      assert(path[12].rest&&path[18].returning&&path[24].x===path[0].x);
+      assert(path[12].x<(ice===0?141:356-218*(1-ice)));
+    }
+  }
+}
 assert.equal(new Set([0,1,2,3].map(i=>at(12+97*i).id)).size,4);
 assert.equal(visit({...winterCard,t:16,model:{wind:2,kind:'blizzard'}}),null);
+// In live mode visits suppress the skaters, including when the wildlife image is loading.
+const lake=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+
+  '\n({draw:sceneEffects,stub:(animals,people)=>{winterWildlife=animals;skaters=people}})',
+  {wildlifeVisit:visit,loadPlate:()=>({})});
+const drawn=[];
+lake.stub(()=>drawn.push('wild'),()=>drawn.push('skaters'));
+for(const t of [10,12,24,35.9,36]){
+  lake.draw({save(){},scale(){},restore(){}},620,365,{...winterCard,t,model:{...winterCard.model,elev:20},
+    cfg:{},season:'winter',surface:{ice:1},cabin:{heating:false}},'lake');
+}
+assert.deepEqual(drawn,['skaters','wild','wild','wild','skaters']);
 const oldWinter={...first,ice:.78};
 assert.equal(surface(oldWinter,1000,true,-5,0).ice,1);
 assert.equal(surface(null,0,true,-15,0).ice,1);

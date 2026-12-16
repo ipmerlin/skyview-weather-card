@@ -25,7 +25,8 @@ const sceneList=[
   ['Медведь у озера','winter','day','clear',4,2,2,0],
   ['Волк на берегу','winter','morning','partlycloudy',4,3,2,1],
   ['Лиса на снегу','winter','day','clear',4,2,2,2],
-  ['Заяц-беляк','winter','day','cloudy',4,1,2,3]
+  ['Заяц-беляк','winter','day','cloudy',4,1,2,3],
+  ['Лиса у полыньи','winter','day','clear',5,2,2,2,-2]
 ];
 const seasonLabels={winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'};
 const times={dawn:['Рассвет',2,86],morning:['Утро',10,112],day:['День',52,166],sunset:['Закат',2,258],night:['Ночь',-25,315]};
@@ -119,7 +120,7 @@ function openDemo(host){
     if(wind_speed<10&&state==='blizzard')state='snowy';
     const cooling=position?3+3*Math.cos((minutes-180)*tau/1440):(night?6:0);
     const temperature=({snowy:-5,blizzard:-13,'snowy-rainy':1,hail:6})[state]??
-      ({spring:14,summer:25,autumn:10,winter:-6}[season.value]-cooling);
+      ({spring:14,summer:25,autumn:10,winter:preview.winterTemp??-6}[season.value]-cooling);
     if(start!=null)preview.t=start;
     preview.hass={config:host.ha.config,states:{
       'weather.preview':{state,attributes:{temperature,temperature_unit:'°C',humidity:Math.round(52+cloud_coverage*.42),wind_speed,wind_speed_unit:'m/s',cloud_coverage}},
@@ -135,6 +136,7 @@ function openDemo(host){
     preview.previewHoliday=sceneList[index][0]==='Новый год';
     const [,s,t,k,start,p,wind,animal]=sceneList[index];
     preview.previewAnimal=animal;
+    preview.winterTemp=sceneList[index][8];
     manualWind=wind;
     season.value=s;time.value=t;weather.value=k;phase.value=String(p);
     show(start);
@@ -216,6 +218,7 @@ function openDemo(host){
   };
   for(const control of [season,time,weather,phase])control.onchange=()=>{
     if(control===weather)manualWind=undefined;
+    preview.winterTemp=undefined;
     autoplay(false);preset.value='manual';
     if(active()){paintTime();return}
     show(weather.value.startsWith('lightning')?5:time.value==='night'?4.9:8.55);

@@ -109,7 +109,7 @@ for(const width of [320,720]){
   assert(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth));
   const preset=dialog.locator('#preset');
   const current=dialog.locator('#preview skyview-weather-card');
-  for(let i=0;i<26;i++){
+  for(let i=0;i<27;i++){
     await preset.selectOption(String(i));
     assert.equal(await current.evaluate(e=>e.model.unavailable),false);
   }
@@ -167,6 +167,10 @@ for(const width of [320,720]){
     }),id);
     await current.screenshot({path:'wild-'+width+'-'+id+'.local.png'});
   }
+  await preset.selectOption('26');
+  assert(await current.evaluate(e=>e.surface.ice>0&&e.surface.ice<1&&e.previewAnimal===2));
+  await current.evaluate(e=>{e.t=6.9;e.draw()});
+  await current.screenshot({path:'edge-'+width+'.local.png'});
   await dialog.locator('#next').click();
   assert.equal(await preset.inputValue(),'0');
   await current.evaluate(async e=>{
@@ -175,7 +179,7 @@ for(const width of [320,720]){
   });
   await current.screenshot({path:'comet-'+width+'.local.png'});
   await dialog.locator('#prev').click();
-  assert.equal(await preset.inputValue(),'25');
+  assert.equal(await preset.inputValue(),'26');
   await dialog.locator('#auto').click();
   if(width===720)await p.waitForFunction(()=>document.querySelector('skyview-weather-card').shadowRoot.querySelector('#preset').value==='0',null,{timeout:10000});
   for(const [id,value] of [['timeChoice','night'],['weatherChoice','clear'],['seasonChoice','winter'],['moonChoice','4']]){

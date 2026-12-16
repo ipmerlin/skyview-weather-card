@@ -86,16 +86,18 @@ function lakeOutline(c){
   c.lineTo(620,311);c.lineTo(620,365);c.lineTo(248,365);
   c.lineTo(230,342);c.lineTo(184,338);c.lineTo(139,320);c.closePath();
 }
+function channelEdge(v,ice,side){
+  const mid=307+v*145+24*Math.sin(v*8);
+  const half=(1-ice)*(195+v*93+14*Math.sin(v*21+side));
+  return mid+side*half;
+}
 function openChannel(c,ice){
   if(ice>=1)return;
   // Both banks advance towards a winding centreline, including at the far end.
-  const width=1-ice;
   for(const side of [-1,1]){
     for(let i=0;i<=36;i++){
       const v=side===-1?i/36:1-i/36;
-      const mid=307+v*145+24*Math.sin(v*8);
-      const half=width*(195+v*93+14*Math.sin(v*21+side));
-      c.lineTo(mid+side*half,298+68*v);
+      c.lineTo(channelEdge(v,ice,side),298+68*v);
     }
   }
   c.closePath();
