@@ -1,0 +1,74 @@
+// Home Assistant loads this editor on demand. Preserve any extra YAML options.
+class SkyviewEditor extends HTMLElement {
+  constructor(){
+    super();
+    this.form=document.createElement('ha-form');
+    this.form.computeLabel=field=>field.label;
+    this.form.addEventListener('value-changed',event=>{
+      event.stopPropagation();
+      const config={...this.config,...event.detail.value};
+      for(const field of this.form.schema){
+        if(!Object.hasOwn(event.detail.value,field.name))delete config[field.name];
+      }
+      this.setConfig(config);
+      this.dispatchEvent(new CustomEvent('config-changed',{detail:{config},bubbles:true,composed:true}));
+    });
+  }
+  connectedCallback(){this.replaceChildren(this.form)}
+  set hass(hass){this.form.hass=hass}
+  setConfig(config){
+    this.config=config;
+    const entity=(name,label,domain)=>({name,label,selector:{entity:{domain}}});
+    const toggle=(name,label)=>({name,label,selector:{boolean:{}}});
+    this.form.schema=[
+      {...entity('entity','Погода','weather'),required:true},
+      {name:'name',label:'Название',selector:{text:{}}},
+      entity('sun_entity','Солнце','sun'),
+      entity('moon_entity','Фаза Луны','sensor'),
+      entity('season_entity','Время года','sensor'),
+      toggle('home_integration','Связать домик с умным домом'),
+      ...(config.home_integration===true?[
+        entity('light_entity','Свет в окнах',['light','switch','input_boolean','binary_sensor']),
+        entity('heating_entity','Отопление · дым из трубы',['climate','switch','input_boolean','binary_sensor'])
+      ]:[]),
+      toggle('animate','Анимация'),toggle('effects','Дополнительные эффекты'),
+      toggle('demo','Показывать кнопку «Демо»')
+    ];
+    this.form.data={animate:true,effects:true,home_integration:false,demo:false,...config};
+  }
+}
+function cabinState(card){
+  const cfg=card.cfg;
+  const enabled=cfg.home_integration===true&&!card.isPreview;
+  const read=id=>{
+    if(!enabled||!id)return null;
+    const item=card.ha.states[id];
+    if(!item||['unknown','unavailable'].includes(item.state))return null;
+    if(id.startsWith('climate.')){
+      if(item.state==='off')return false;
+      const action=item.attributes?.hvac_action;
+      return action&&action!=='unavailable'&&action!=='unknown'?action==='heating':null;
+    }
+    return item.state==='on'?true:item.state==='off'?false:null;
+  };
+  return {light:read(cfg.light_entity),heating:read(cfg.heating_entity)};
+}
+function darkWindows(c,w,h,day){
+  c.save();c.scale(w/1672,h/941);
+  for(const [x,y,width,height] of [[1320,665,53,33],[1418,669,35,28]]){
+    c.fillStyle=day>.55?'#283442':'#091528';
+    c.fillRect(x,y,width,height);
+    for(let i=1;i<4;i++)stroke(c,'#120f13',2,x+width*i/4,y,x+width*i/4,y+height);
+    stroke(c,'#120f13',2,x,y+height*.48,x+width,y+height*.48);
+  }
+  // Suppress the amber reflection baked into the original water texture.
+  for(const x of [1346,1436]){
+    const g=c.createLinearGradient(x-65,0,x+65,0);
+    g.addColorStop(0,'#1b334d00');g.addColorStop(.26,'#1b334df5');
+    g.addColorStop(.74,'#1b334df5');g.addColorStop(1,'#1b334d00');
+    c.fillStyle=g;c.fillRect(x-65,792,130,150);
+  }
+  c.restore();
+}
+if(!customElements.get('skyview-weather-editor'))customElements.define('skyview-weather-editor',SkyviewEditor);
+

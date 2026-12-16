@@ -1,0 +1,48 @@
+const {chromium}=require('playwright'),assert=require('node:assert');
+const surface=require('node:vm').runInNewContext(require('fs').readFileSync('src/surface.js','utf8')+'\nsurfaceAt',{clamp:n=>Math.min(1,Math.max(0,n))});
+const first=surface(null,0,false,-4,.16);
+const frozen=surface(first,12*3600000,false,10,0);
+const thaw=surface(frozen,24*3600000,false,10,0);
+assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0);
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
+ try {
+ const p=await browser.newPage({viewport:{width:720,height:700}});
+ const errors=[];p.on('pageerror',e=>errors.push(e));
+ await p.goto(require('url').pathToFileURL(process.cwd()+'/demo.html').href);
+ const card=p.locator('main > skyview-weather-card');
+ const scene=async i=>{await p.selectOption('select[aria-label=Сценарий]',String(i));await p.waitForTimeout(170)};
+ await scene(2);
+ const state=async(enabled,light,heat)=>card.evaluate((e,[enabled,light,heat])=>{
+    e.setConfig({entity:'weather.home',home_integration:enabled,light_entity:'light.test',heating_entity:'climate.test',preview_effects:true});
+    e.hass={...e.ha,states:{...e.ha.states,'light.test':{state:light},'climate.test':{state:'heat',attributes:{hvac_action:heat}}}};
+    return e.cabin;
+ },[enabled,light,heat]);
+ assert.deepEqual(await state(false,'off','idle'),{light:null,heating:null});
+ assert.deepEqual(await state(true,'off','idle'),{light:false,heating:false});
+ await card.screenshot({path:'dark.local.png'});
+ assert.deepEqual(await state(true,'on','heating'),{light:true,heating:true});
+ await card.screenshot({path:'lit.local.png'});
+ assert.deepEqual(await state(true,'unavailable','unknown'),{light:null,heating:null});
+ assert.deepEqual(await state(false,'on','heating'),{light:null,heating:null});
+ assert(await card.evaluate(e=>{
+    const ed=e.constructor.getConfigElement();
+    ed.setConfig(e.cfg);
+    let config;
+    ed.addEventListener('config-changed',ev=>config=ev.detail.config);
+    const toggle=enabled=>ed.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...ed.form.data,home_integration:enabled}}}));
+    toggle(true);
+    if(!ed.form.schema.some(f=>f.name==='light_entity'))return false;
+    toggle(false);
+    return config.heating_entity==='climate.test'&&!config.home_integration&&!ed.form.schema.some(f=>f.name==='light_entity');
+ }));
+ await p.selectOption('#season','summer');
+ await scene(10);
+ await p.waitForTimeout(600);
+ await card.screenshot({path:'rain.local.png'});
+ await scene(6);
+ await card.evaluate(e=>{e.t=6.045;e.draw()});
+ await card.screenshot({path:'bolt.local.png'});
+ assert.deepEqual(errors,[]);console.log('OK');
+ }finally{await browser.close()}
+})();

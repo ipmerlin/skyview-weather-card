@@ -18,10 +18,11 @@ const scenes=[
  ['Мокрый снег','snowy-rainy',5,9,90,1],['Рассвет','sunny',1,5,0,9]
 ];
 scenes.forEach(([label],i)=>menu.add(new Option(label,i)));
-card.setConfig({entity:'weather.home',demo:true});
+card.setConfig({entity:'weather.home',preview_effects:true,demo:true});
 const seasons=document.querySelector('#season');
 seasons.onchange=menu.onchange=()=>{
- const [label,state,elevation,wind_speed,cloud_coverage,temperature]=scenes[menu.value];
+ const [label,state,elevation,wind_speed,cloud_coverage,baseTemp]=scenes[menu.value];
+ const temperature=seasons.value==='winter'?Math.min(-3,baseTemp):baseTemp;
  card.hass={config:{latitude:56,longitude:38},states:{
  'sensor.season':{state:seasons.value},
  'weather.home':{state,attributes:{temperature,temperature_unit:'°C',humidity:85,wind_speed,wind_speed_unit:'km/h',cloud_coverage}},
@@ -40,3 +41,5 @@ for(const [label,season,scene] of [['Звёзды и комета','summer',2],[
 }
 menu.onchange();
 </script></html>
+
+

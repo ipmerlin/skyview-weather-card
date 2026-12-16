@@ -88,6 +88,7 @@ function sample(hass,cfg,date) {
 }
 
 class Skyview extends HTMLElement {
+  static getConfigElement(){return document.createElement('skyview-weather-editor')}
   static getStubConfig(hass){
     return {entity:hass?.states?.['weather.home']?'weather.home':Object.keys(hass?.states||{}).find(k=>k.startsWith('weather.'))||'weather.home'};
   }
@@ -154,23 +155,16 @@ class Skyview extends HTMLElement {
   set hass(value){
     const c=this.cfg, old=this.ha;
     this.ha=value;
-    if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity].some(k=>old.states[k]!==value.states[k]))) this.refresh();
+    if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity,...(c.home_integration===true?[c.light_entity,c.heating_entity]:[])].some(k=>old.states[k]!==value.states[k]))) this.refresh();
   }
   refresh(){
     if(!this.ha||!this.cfg)return;
     const now=new Date(), season=currentSeason(this.ha,this.cfg,now);
-    if(this.season!==season){
-      this.season=season;
-      const pic=new Image();
-      pic.onload=()=>{
-        if(this.season!==season)return;
-        this.pic=pic;
-        this.layers=null;
-        this.draw();
-      };
-      pic.src=landscapes[season];
-    }
+    this.season=season;
+    this.pic=loadPlate(this,season);
     this.layers=null; const m=this.model=sample(this.ha,this.cfg,now);
+    this.cabin=cabinState(this);
+    updateSurface(this,now.getTime());
     if(this.isPreview){
       m.luna=this.cycleMoon??{altitude:m.elev<0 ? .72 : -1,azimuth:-.5};
     }
@@ -245,7 +239,8 @@ class Skyview extends HTMLElement {
     }
     if(cover<.95) body(light.sun,false);
     if(this.pic.naturalWidth){
-      land.drawImage(this.pic,0,0,w,h);
+      drawSurface(land,w,h,this);
+      if(this.cabin.light===false)darkWindows(land,w,h,day);
       land.globalCompositeOperation='source-atop';
       land.fillStyle='rgba(3,17,48,'+(.67*(1-day)+.13*cover)+')';
       land.fillRect(0,0,w,h);
@@ -253,7 +248,7 @@ class Skyview extends HTMLElement {
       land.fillRect(0,0,w,h);
       shadeTerrain(land,w,h,light);
       land.globalCompositeOperation='lighter';
-      land.globalAlpha=.85*(1-day);
+      land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
         land.save();
         land.scale(w/1672,h/941);
@@ -278,6 +273,13 @@ class Skyview extends HTMLElement {
     if(!this.model||!this.isConnected)return;
     const canvas=this.el('#scene'), w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
+    if(this.isPreview&&this.surface.snowfall>0&&this.surface.snow<1){
+      const snow=clamp(.15+this.t/15*.85);
+      if(snow>=1||snow-this.surface.snow>.025){
+        this.surface.snow=snow;
+        this.layers=null;
+      }
+    }
     const d=Math.min(devicePixelRatio,2);
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
@@ -298,7 +300,9 @@ class Skyview extends HTMLElement {
     c.globalAlpha=1;
     sunbeams(c,w,h,this.light,cover,t,wind);
     sceneEffects(c,w,h,this,'air');
+    const flash=storm?lightning(c,w,h,this):0;
     c.drawImage(land,0,0,w,h);
+    if(this.cfg.effects!==false)vegetation(c,w,h,this);
     ripples(c,w,h,this,land);
     lightPath(c,w,h,this.light,this);
     sceneEffects(c,w,h,this,'lake');
@@ -309,8 +313,8 @@ class Skyview extends HTMLElement {
       haze.addColorStop(0,'#b3c9d015');haze.addColorStop(.58,'#b4c6d9bb');haze.addColorStop(1,'#b4c6d922');
       c.globalAlpha=elev<0?.55:1;c.fillStyle=haze;c.fillRect(0,0,w,h);c.globalAlpha=1;
     }
-    if(storm&&t%11>6&&t%11<6.45){
-      c.fillStyle='rgba(215,228,255,'+(.32*Math.sin((t%11-6)*7))+')';c.fillRect(0,0,w,h);
+    if(flash){
+      c.fillStyle='rgba(215,228,255,'+(.34*flash)+')';c.fillRect(0,0,w,h);
     }
     const gust=1+.22*Math.sin(t*1.6);
     const air=wind*15*gust;
@@ -329,12 +333,15 @@ class Skyview extends HTMLElement {
         c.lineTo(x+air*depth*.037,y+dy*depth*.037);c.stroke();
       }
     }
+    if(rain&&this.cfg.effects!==false)glassRain(c,w,h,this,k==='pouring');
+    else this.drops=null;
   }
 }
 if(!customElements.get(tag)){
   customElements.define(tag,Skyview);
   (window.customCards??=[]).push({type:tag,name:'Skyview Weather Card',description:'Погода, Солнце и Луна над горным озером',preview:true});
 }
+
 
 
 

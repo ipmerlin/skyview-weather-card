@@ -73,7 +73,7 @@ function lightPath(c,w,h,light,card){
   const {direct,moonlight,sun,moon,warm}=light;
   const strength=direct+.94*moonlight;
   if(strength<.01)return;
-  const ice=card.season==='winter',x=(direct?sun:moon).x/w*620;
+  const ice=card.surface.ice,x=(direct?sun:moon).x/w*620;
   c.save();c.scale(w/620,h/365);
   clipLake(c,ice);c.globalCompositeOperation='screen';
   const color=direct?rgb(mix([255,244,198],[255,153,53],warm)):'#b4ddff';
@@ -90,3 +90,4 @@ function lightPath(c,w,h,light,card){
   }
   c.restore();
 }
+

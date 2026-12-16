@@ -65,26 +65,15 @@ function birds(c,t,preview){
 }
 // Shared shoreline mask for reflections, ripples and whitecaps.
 function clipLake(c,ice){
-  c.beginPath();
-  if(ice){
-    c.moveTo(279,311);c.lineTo(315,305);c.lineTo(382,303);
-    c.bezierCurveTo(340,316,492,312,579,328);
-    c.bezierCurveTo(535,343,601,354,620,365);
-    c.lineTo(373,365);c.bezierCurveTo(320,352,433,341,385,328);
-    c.quadraticCurveTo(346,319,279,311);
-  }else{
-    c.moveTo(142,305);c.lineTo(375,300);c.lineTo(404,306);
-    c.lineTo(620,311);c.lineTo(620,365);c.lineTo(248,365);
-    c.lineTo(230,342);c.lineTo(184,338);c.lineTo(139,320);
-  }
-  c.closePath();c.clip();
+  c.beginPath();lakeOutline(c);c.clip();
+  if(ice>0){c.beginPath();openChannel(c,ice);c.clip()}
 }
 function ripples(c,w,h,card,land){
   const {wind,unavailable,elev}=card.model;
   if(unavailable||!wind||card.cfg.effects===false)return;
   const speed=Math.min(22,Math.abs(wind)),power=1-Math.exp(-speed/5);
   const time=card.t*(.72+speed*.23),dir=Math.sign(wind);
-  c.save();c.scale(w/620,h/365);clipLake(c,card.season==='winter');
+  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
   // Sample the cached lake in thin strips. Near ripples displace the reflected
   // cabin and mountains more than distant ones at the waterline.
   c.globalAlpha=.88*power;
@@ -247,7 +236,12 @@ function chimney(c,t,wind,night){
 }
 function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
-  if(unavailable||card.cfg.effects===false)return;
+  if(unavailable||card.cfg.effects===false){
+    if(layer==='lake'&&card.cabin.heating===true){
+      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,elev<0);c.restore();
+    }
+    return;
+  }
   const summer=card.season==='summer',winter=card.season==='winter';
   const fair=['clear-night','sunny','partlycloudy','cloudy','windy','windy-variant'].includes(kind);
   const calm=fair&&Math.abs(wind)<7;
@@ -264,11 +258,11 @@ function sceneEffects(c,w,h,card,layer){
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview);
   if(layer==='lake'){
-    if(winter&&!card.model.storm)chimney(c,t,wind,elev<0);
-    if(!winter)water(c,t,wind,card.points,elev<0);
+    if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
+    if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
     if(calm&&elev>0){
-      if(winter)skaters(c,t);
-      else {
+      if(winter&&card.surface.ice>.73)skaters(c,t);
+      else if(!winter&&!card.surface.ice){
         if(summer)rowboat(c,t,preview);
         splash(c,t,preview,summer);
       }
@@ -276,3 +270,5 @@ function sceneEffects(c,w,h,card,layer){
   }
   c.restore();
 }
+
+
