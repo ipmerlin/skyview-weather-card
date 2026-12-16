@@ -1111,7 +1111,11 @@ function shoreDetails(c,w,h,card){
     }
     c.restore();
   }
-  if(camp)summerCamp(c,card,day,t);
+  if(camp){
+    // Keep the campsite centred on the bank as it recedes behind the boat.
+    c.translate(145,296);c.scale(.52,.52);c.translate(-145,-296);
+    summerCamp(c,card,day,t);
+  }
   c.restore();
 }
 
@@ -1139,7 +1143,7 @@ function summerCamp(c,card,day,t){
   c.save();c.translate(174,296);c.scale(1,.22);flare(c,0,0,33,'#ff9b35ce');c.restore();
   c.globalAlpha=1;
   for(const side of [-1,1]){
-    c.save();c.translate(174+side*17,296);c.scale(-side,1);
+    c.save();c.translate(174+side*15,296);c.scale(-side*.82,.82);
     stroke(c,'#432a20',4,-5,-2,2,-2);
     stroke(c,'#111a25',3,0,-6,6,-6,8,-1,10,-1);
     const sway=.55*Math.sin(t*1.6+side);
@@ -1162,7 +1166,8 @@ function summerCamp(c,card,day,t){
     disc(c,174+Math.sin(i*12+t*4)*3+wind*f,290-16*f,.55,'#ffcd56');
     c.globalAlpha=(1-day)*.48*pulse;
     const x=174+Math.sin(i*16+t*3)*3;
-    stroke(c,'#ffab49',.8,x-i*.55,305+i*1.6,x+2+i*.55,305+i*1.6);
+    const waterY=313+i*2;
+    stroke(c,'#ffab49',1.25,x-i*.55,waterY,x+2+i*.55,waterY);
   }
 }
 
