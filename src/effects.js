@@ -47,20 +47,42 @@ function starlight(c,t,points,preview){
     disc(c,0,0,comet?2.3:1.45,'white');c.restore();
   }
 }
-function birds(c,t,preview){
+// Register each exposure at the breast so the torso stays steady through the stroke.
+// [crop x, y, width, height, breast x, y] in the original 1254 px sheet.
+const gooseFrames=[
+  [34,8,583,439,352,367],[644,101,601,344,970,367],
+  [4,580,640,185,350,687],[651,595,597,261,965,687],
+  [89,917,507,337,333,1009],[709,923,509,311,951,1014]
+];
+const flightCycle=[2,3,4,5,3,2,1,0,1];
+const flock=[
+  // distance behind the leader, height offset, apparent size, beats/s, phase
+  [0,0,1,2.38,0],[32,-14,.86,2.56,.61],[40,16,.96,2.44,.27],
+  [67,-27,.74,2.68,.74],[82,32,.89,2.51,.45]
+];
+function birds(c,t,preview,card){
   const age=wrap(t,preview?14:47);
   if(age>13)return;
-  for(let i=0;i<5;i++){
-    const x=age*66-28-i*31,y=96-age*3+Math.sin(age*.85+i)*7+(i%2?1:-1)*i*7;
-    const beat=Math.sin(t*10+i*2.7)*clamp(2+3*Math.sin(t*1.6+i*.3));
-    c.save();c.translate(x,y);c.scale(1-i*.075,1-i*.075);
-    c.fillStyle='#192737';
-    for(const dir of [-1,1]){
-      c.save();c.scale(dir,1);
-      c.beginPath();c.moveTo(0,1.3);c.quadraticCurveTo(4,-3-beat*3,11,beat*-6);
-      c.quadraticCurveTo(5,-6-beat*3,0,-1);c.fill();c.restore();
-    }
-    oval(c,0,0,2.4,1.15,'#142234');c.restore();
+  const atlas=loadPlate(card,'birds');
+  if(!atlas.naturalWidth)return;
+  const k=atlas.naturalWidth/1254;
+  const drift=Math.min(8,Math.max(-8,card.model.wind))*.55;
+  const lead=age*(63+drift)-24;
+  for(const [lag,offset,size,rate,phase] of flock){
+    const x=lead-lag+3*Math.sin(age*.85+phase*6);
+    if(x< -18||x>638)continue;
+    // End each series of four beats on the extended-wing pose to glide.
+    const beat=wrap((age+phase)*rate,5.7);
+    const frame=beat<4?flightCycle[Math.floor((beat%1)*flightCycle.length)]:2;
+    const [sx,sy,sw,sh,bx,by]=gooseFrames[frame];
+    const y=108-.048*x+offset+6*Math.sin(x*.012)+2*Math.sin(age*1.7+phase*6)
+      +(beat<4?.55*Math.sin(tau*beat):0);
+    const scale=size*(.038+.004*Math.sin(x*.006));
+    c.save();c.translate(x,y);
+    c.rotate(.055+.07*Math.cos(x*.012)+.03*Math.sin(age+phase*6));
+    c.globalAlpha=.54+.44*size;
+    c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,(sx-bx)*scale,(sy-by)*scale,sw*scale,sh*scale);
+    c.restore();
   }
 }
 // Shared shoreline mask for reflections, ripples and whitecaps.
@@ -266,7 +288,7 @@ function sceneEffects(c,w,h,card,layer){
     }
     starlight(c,t,card.points,preview);
   }
-  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview);
+  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11)birds(c,t,preview,card);
   if(layer==='lake'){
     if(card.cabin.heating??(winter&&!card.model.storm))chimney(c,t,wind,elev<0);
     if(!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);

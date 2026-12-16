@@ -113,6 +113,9 @@ for(const width of [320,720]){
     await preset.selectOption(String(i));
     assert.equal(await current.evaluate(e=>e.model.unavailable),false);
   }
+  await preset.selectOption('3');
+  await current.evaluate(async e=>{await e.plates.birds.decode();e.t=5;e.draw()});
+  await current.screenshot({path:'flock-'+width+'.local.png'});
   await preset.selectOption('4');
   const breeze=dialog.locator('#breeze');
   for(const speed of [0,2,8,18]){
