@@ -155,7 +155,7 @@ class Skyview extends HTMLElement {
   set hass(value){
     const c=this.cfg, old=this.ha;
     this.ha=value;
-    if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity,...(c.home_integration===true?[c.light_entity,c.heating_entity]:[])].some(k=>old.states[k]!==value.states[k]))) this.refresh();
+    if(c&&(!old||old.config!==value.config||[c.entity,c.sun_entity,c.moon_entity,c.season_entity,...(c.home_integration===true?[c.light_entity,c.heating_entity,c.outdoor_light_entity,c.presence_entity]:[])].some(k=>old.states[k]!==value.states[k]))) this.refresh();
   }
   refresh(){
     if(!this.ha||!this.cfg)return;
@@ -309,6 +309,7 @@ class Skyview extends HTMLElement {
     ripples(c,w,h,this,land);
     lightPath(c,w,h,this.light,this);
     sceneEffects(c,w,h,this,'lake');
+    shoreDetails(c,w,h,this);
     const blizzard=k==='blizzard', snow=k==='snowy'||blizzard, mixed=k==='snowy-rainy';
     const rain=['rainy','pouring','lightning-rainy'].includes(k);
     if(k==='fog'||blizzard){

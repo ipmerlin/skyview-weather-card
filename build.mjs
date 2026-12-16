@@ -19,6 +19,7 @@ ${read('weather-fx.js')}
 ${read('cabin.js')}
 ${read('light.js')}
 ${read('effects.js')}
+${read('shore.js')}
 ${read('demo.js')}
 ${read('card.js')}
 })();

@@ -29,6 +29,8 @@ class SkyviewEditor extends HTMLElement {
       toggle('home_integration','Связать домик с умным домом'),
       ...(config.home_integration===true?[
         entity('light_entity','Свет в окнах',['light','switch','input_boolean','binary_sensor']),
+        entity('outdoor_light_entity','Уличное освещение · фонари',['light','switch','input_boolean','binary_sensor']),
+        entity('presence_entity','Присутствие на даче · автомобиль',['person','device_tracker','zone','group','binary_sensor','input_boolean']),
         entity('heating_entity','Отопление · дым из трубы',['climate','switch','input_boolean','binary_sensor'])
       ]:[]),
       toggle('animate','Анимация'),toggle('effects','Дополнительные эффекты'),
@@ -44,6 +46,8 @@ function cabinState(card){
     if(!enabled||!id)return null;
     const item=card.ha.states[id];
     if(!item||['unknown','unavailable'].includes(item.state))return null;
+    if(id.startsWith('zone.'))return /^\d+$/.test(item.state)?Number(item.state)>0:null;
+    if(item.state==='home'||item.state==='not_home')return item.state==='home';
     if(id.startsWith('climate.')){
       if(item.state==='off')return false;
       const action=item.attributes?.hvac_action;
@@ -51,7 +55,9 @@ function cabinState(card){
     }
     return item.state==='on'?true:item.state==='off'?false:null;
   };
-  return {light:read(cfg.light_entity),heating:read(cfg.heating_entity)};
+  const visit=card.isPreview&&card.previewVisit;
+  return {light:visit?true:read(cfg.light_entity),heating:read(cfg.heating_entity),
+    outdoor:visit?true:read(cfg.outdoor_light_entity),present:visit?true:read(cfg.presence_entity)};
 }
 function darkWindows(c,w,h,day,ice){
   c.save();c.scale(w/1672,h/941);

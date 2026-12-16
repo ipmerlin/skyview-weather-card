@@ -23,17 +23,23 @@ assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0
  const scene=async i=>{await p.selectOption('select[aria-label=Сценарий]',String(i));await p.waitForTimeout(170)};
  await scene(2);
  const state=async(enabled,light,heat)=>card.evaluate((e,[enabled,light,heat])=>{
-    e.setConfig({entity:'weather.home',home_integration:enabled,light_entity:'light.test',heating_entity:'climate.test',preview_effects:true});
-    e.hass={...e.ha,states:{...e.ha.states,'light.test':{state:light},'climate.test':{state:'heat',attributes:{hvac_action:heat}}}};
+    e.setConfig({entity:'weather.home',home_integration:enabled,light_entity:'light.test',outdoor_light_entity:'switch.yard',presence_entity:'zone.home',heating_entity:'climate.test',preview_effects:true});
+    e.hass={...e.ha,states:{...e.ha.states,'switch.yard':{state:light},'zone.home':{state:light==='on'?'2':light==='off'?'0':'unknown'},'light.test':{state:light},'climate.test':{state:'heat',attributes:{hvac_action:heat}}}};
     return e.cabin;
  },[enabled,light,heat]);
- assert.deepEqual(await state(false,'off','idle'),{light:null,heating:null});
- assert.deepEqual(await state(true,'off','idle'),{light:false,heating:false});
+ assert.deepEqual(await state(false,'off','idle'),{light:null,heating:null,outdoor:null,present:null});
+ assert.deepEqual(await state(true,'off','idle'),{light:false,heating:false,outdoor:false,present:false});
  await card.screenshot({path:'dark.local.png'});
- assert.deepEqual(await state(true,'on','heating'),{light:true,heating:true});
+ assert.deepEqual(await state(true,'on','heating'),{light:true,heating:true,outdoor:true,present:true});
  await card.screenshot({path:'lit.local.png'});
- assert.deepEqual(await state(true,'unavailable','unknown'),{light:null,heating:null});
- assert.deepEqual(await state(false,'on','heating'),{light:null,heating:null});
+ for(const [id,value,key] of [['switch.yard','off','outdoor'],['zone.home','0','present']]){
+   assert.strictEqual(await card.evaluate((e,[id,value,key])=>{
+     e.hass={...e.ha,states:{...e.ha.states,[id]:{state:value}}};
+     return e.cabin[key];
+   },[id,value,key]),false);
+ }
+ assert.deepEqual(await state(true,'unavailable','unknown'),{light:null,heating:null,outdoor:null,present:null});
+ assert.deepEqual(await state(false,'on','heating'),{light:null,heating:null,outdoor:null,present:null});
  assert(await card.evaluate(e=>{
     const ed=e.constructor.getConfigElement();
     ed.setConfig(e.cfg);
@@ -41,7 +47,7 @@ assert(frozen.snow>first.snow&&frozen.ice>first.ice&&thaw.snow===0&&thaw.ice===0
     ed.addEventListener('config-changed',ev=>config=ev.detail.config);
     const toggle=enabled=>ed.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...ed.form.data,home_integration:enabled}}}));
     toggle(true);
-    if(!ed.form.schema.some(f=>f.name==='light_entity'))return false;
+    if(!['light_entity','outdoor_light_entity','presence_entity'].every(name=>ed.form.schema.some(f=>f.name===name)))return false;
     toggle(false);
     return config.heating_entity==='climate.test'&&!config.home_integration&&!ed.form.schema.some(f=>f.name==='light_entity');
  }));
