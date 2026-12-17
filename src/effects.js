@@ -542,9 +542,11 @@ function chimney(c,t,wind,ambient,snow){
   const contrast=clamp(snow*1.5)*clamp((ambient-.42)/.43);
   for(let i=0;i<36;i++){
     const u=i/35,phase=.56*t-6*u;
-    const x=515+drift*u*u+u*(2.1*Math.sin(phase)+.8*Math.sin(phase*1.6));
+    // Keep the first few pixels at the flue steady even in gusts.
+    const free=clamp((u-.12)/.45);
+    const x=515+drift*u*u+free*u*(2.1*Math.sin(phase)+.8*Math.sin(phase*1.6));
     const radius=(1.65+8*u**1.25)*(1+.18*contrast);
-    const density=exposure*(1-u)**(1.35-.26*contrast)*(.88+.12*Math.cos(phase*2));
+    const density=exposure*(1-u)**(1.35-.26*contrast)*(.92+.08*free*Math.cos(phase*2));
     const y=228-33*u;
     if(contrast>0){
       c.globalAlpha=.105*contrast*density;

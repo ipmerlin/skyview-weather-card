@@ -298,6 +298,7 @@ class Skyview extends HTMLElement {
       fir=prepareFir(land,w,h,this);
       valleyVisibility(land,w,h,this);
       woodpile(land,w,h,this);
+      snowman(land,w,h,this);
       shoreObjects(land,w,h,this);
       const power=windowPower(this);
       if(power<1)darkWindows(land,w,h,day,this.surface.ice,1-power,this.buffers);

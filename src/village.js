@@ -51,6 +51,18 @@ function woodpile(c,w,h,card){
   c.drawImage(atlas,6*k,1010*k,302*k,223*k,-8,-10.75+1.55*card.surface.snow,16,11.8);
   c.restore();
 }
+// Bake the opaque figure and its contact shadow before the night tint and
+// the lamp glow. Dimming the sprite's alpha would reveal the trees behind it.
+function snowman(c,w,h,card){
+  if(card.season!=='winter'||!enabled(card,'snowman')||card.surface.snow<=.42||card.model.unavailable)return;
+  const atlas=loadPlate(card,'village'),k=atlas.naturalWidth/1254;
+  if(!k)return;
+  c.save();c.scale(w/620,h/365);c.translate(452,285);
+  c.save();c.scale(1,.23);flare(c,-.8,-1,5.6,'#10193280');c.restore();
+  c.imageSmoothingQuality='high';
+  c.drawImage(atlas,332*k,941*k,278*k,313*k,-6,-14,12,14);
+  c.restore();
+}
 function village(c,w,h,card){
   const {t,season,model:{elev,wind,kind},cabin,feature,isPreview,light:{day}}=card;
   const atlas=loadPlate(card,'village'),k=atlas.naturalWidth/1254;
@@ -65,7 +77,6 @@ function village(c,w,h,card){
     c.restore();
   };
   c.save();c.scale(w/620,h/365);c.imageSmoothingQuality='high';
-  if(enabled(card,'snowman')&&season==='winter'&&card.surface.snow>.42)photo(332,941,278,313,452,285,12,14);
   if(holiday&&enabled(card,'gifts'))photo(945,976,309,259,431,281,14,10);
   if(enabled(card,'balloons')&&(isPreview?feature==='balloons':card.cfg.birthday===card.local.date)){
     c.save();c.globalAlpha=card.light.ambient;
