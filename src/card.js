@@ -291,9 +291,10 @@ class Skyview extends HTMLElement {
       if(m&&Math.hypot(x-m.x,y-m.y)<m.r+1)continue;
       disc(sky,x,y,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9)*light.contrast)+')');
     }
+    let fir=null;
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
-      prepareFir(land,w,h,this);
+      fir=prepareFir(land,w,h,this);
       woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
@@ -328,8 +329,7 @@ class Skyview extends HTMLElement {
     cloud.globalCompositeOperation='source-atop';
     cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)-.14*light.moonlight+.25*cover+(storm?.24:0))+')';
     cloud.fillRect(0,0,768,256);
-    const trees=treeMotion(this)?treeLayers(land,this):null;
-    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,trees};
+    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,fir};
   }
   draw(){
     if(!this.model||!this.isConnected)return;
@@ -354,7 +354,6 @@ class Skyview extends HTMLElement {
     if(this.transition?.subject&&lakeSubject&&this.transition.subject!==lakeSubject)this.transition=null;
     this.lakeSubject=lakeSubject;
     if(this.wasDriving!==driving(this)){this.wasDriving=driving(this);this.layers=null}
-    if(this.layers&&!!this.layers.trees!==!!treeMotion(this))this.layers=null;
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
       this.backdrop(w,h,d);

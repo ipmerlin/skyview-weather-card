@@ -472,9 +472,9 @@ function openChannel(c,ice){
 // sections and leave the cabin, lamps and water outside the branch masks.
 const treeGroups=[
   {x:0,end:106,top:118,root:318,tip:132,flex:1,phase:0},
-  {x:397,end:475,top:193,root:274,tip:206,flex:.89,phase:1.9},
-  {x:536,end:620,top:170,root:269,tip:186,flex:1.03,phase:2.7},
-  {x:87,end:184,top:220,root:289,tip:234,flex:.63,phase:.8}
+  {x:405,end:457,top:203,root:274,tip:206,flex:.89,phase:1.9},
+  {x:557,end:612,top:182,root:269,tip:186,flex:1.03,phase:2.7},
+  {x:103,end:135,top:231,root:289,tip:234,flex:.63,phase:.8}
 ];
 function treeMotion(card){
   const {wind,gust,unavailable}=card.model;
@@ -551,27 +551,30 @@ function treeBend(group,motion){
 // behind its moving branches from the adjacent unoccupied mountain slope.
 function prepareFir(land,w,h,card){
   const img=loadPlate(card,'fir');
-  card.firReady=!!img.naturalWidth;
-  if(!card.firReady)return;
+  if(!img.naturalWidth)return null;
   const src=land.canvas,sx=src.width/620,sy=src.height/365;
   land.save();land.scale(w/620,h/365);
   const patch=card.buffers.slope??=document.createElement('canvas');
-  patch.width=Math.ceil(94*sx);patch.height=Math.ceil(184*sy);
+  patch.width=Math.ceil(82*sx);patch.height=Math.ceil(184*sy);
   const b=patch.getContext('2d');
-  b.scale(patch.width/94,patch.height/184);
-  b.save();b.translate(94,0);b.scale(-1,1);
-  b.drawImage(src,99*sx,150*sy,92*sx,139*sy,0,0,94,171);
+  b.scale(patch.width/82,patch.height/184);
+  // Mirror at the exact join, keeping ridge positions at native height.
+  // Stretch only the forest below the skyline down to the bank.
+  b.save();b.translate(82,0);b.scale(-1,1);
+  b.drawImage(src,82*sx,150*sy,82*sx,66*sy,0,0,82,66);
+  b.drawImage(src,82*sx,216*sy,82*sx,73*sy,0,66,82,105);
   b.restore();
   // Blend both the treeline and the ground into the original plate.
   b.globalCompositeOperation='destination-in';
   const base=b.createLinearGradient(0,132,0,171);
   base.addColorStop(0,'black');base.addColorStop(1,'transparent');
-  b.fillStyle=base;b.fillRect(0,0,94,184);
-  const edge=b.createLinearGradient(68,0,94,0);
-  edge.addColorStop(0,'black');edge.addColorStop(1,'transparent');
-  b.fillStyle=edge;b.fillRect(0,0,94,184);
-  land.clearRect(0,110,68,138);
-  land.drawImage(patch,0,150,94,184);
+  b.fillStyle=base;b.fillRect(0,0,82,184);
+  b.globalCompositeOperation='destination-out';
+  const edge=b.createLinearGradient(64,0,82,0);
+  edge.addColorStop(0,'transparent');edge.addColorStop(1,'black');
+  b.fillStyle=edge;b.fillRect(0,68,82,116);
+  land.clearRect(0,110,82,108);
+  land.drawImage(patch,0,150,82,184);
   const g=treeGroups[0],canvas=card.buffers.pine0??=document.createElement('canvas');
   canvas.width=Math.ceil(g.end*sx);canvas.height=Math.ceil((g.root-g.top)*sy);
   const a=canvas.getContext('2d');
@@ -588,49 +591,28 @@ function prepareFir(land,w,h,card){
   const roots=a.createLinearGradient(0,188,0,200);
   roots.addColorStop(0,'black');roots.addColorStop(1,'transparent');
   a.fillStyle=roots;a.fillRect(0,0,106,200);
-  if(treeMotion(card)){
-    a.globalCompositeOperation='source-atop';
-    a.globalAlpha=1-card.light.ambient;
-    a.fillStyle='#061631';a.fillRect(0,0,106,210);
-    a.globalAlpha=card.light.warm*.22;a.fillStyle='#ed894a';a.fillRect(0,0,106,210);
-  }else land.drawImage(canvas,0,g.top,g.end,g.root-g.top);
+  // Only the transparent fir texture can enter the wind animation.
+  // The slope patch above stays on the static landscape, even in a gale.
+  a.globalCompositeOperation='source-atop';
+  a.globalAlpha=1-card.light.ambient;
+  a.fillStyle='#061631';a.fillRect(0,0,106,210);
+  a.globalAlpha=card.light.warm*.22;a.fillStyle='#ed894a';a.fillRect(0,0,106,210);
   land.restore();
-}
-function treeLayers(land,card){
-  const src=land.canvas,sx=src.width/620,sy=src.height/365;
-  const layers=treeGroups.map((g,i)=>{
-    if(i===0&&card.firReady)return card.buffers.pine0;
-    const {x,end,top,root}=g,w=end-x,h=root-top;
-    const canvas=card.buffers['pine'+i]??=document.createElement('canvas');
-    canvas.width=Math.ceil(w*sx);canvas.height=Math.ceil(h*sy);
-    const a=canvas.getContext('2d');
-    a.scale(canvas.width/w,canvas.height/h);
-    a.drawImage(src,x*sx,top*sy,w*sx,h*sy,0,0,w,h);
-    // Feather the foliage into the stationary mountains at its edges.
-    a.globalCompositeOperation='destination-in';
-    const edge=a.createLinearGradient(0,0,w,0);
-    if(x>0){edge.addColorStop(0,'transparent');edge.addColorStop(.21,'black')}
-    if(end<620){edge.addColorStop(.79,'black');edge.addColorStop(1,'transparent')}
-    a.fillStyle=edge;a.fillRect(0,0,w,h);
-    const upper=a.createLinearGradient(0,0,0,g.tip-top-1);
-    upper.addColorStop(0,'transparent');upper.addColorStop(1,'black');
-    a.fillStyle=upper;a.fillRect(0,0,w,h);
-    if(i===2){
-      // The roof projects into the lower left corner of this stand.
-      a.globalCompositeOperation='destination-out';
-      a.beginPath();a.moveTo(0,61);a.lineTo(27,74);a.lineTo(35,h);a.lineTo(0,h);a.fillStyle='black';a.fill();
-    }
-    return canvas;
-  });
-  return layers;
+  return canvas;
 }
 function drawTrees(c,w,h,card){
-  const motion=treeMotion(card),layers=card.layers.trees;
+  const img=card.layers.fir,motion=treeMotion(card);
   card.firBend=null;
-  if(!motion||!layers)return;
+  if(!img)return;
   c.save();c.scale(w/620,h/365);
   for(const [i,g] of treeGroups.entries()){
-    const bend=treeBend(g,motion),img=layers[i],width=g.end-g.x;
+    const width=g.end-g.x;
+    c.globalAlpha=i===0?1:.86;
+    if(!motion){
+      c.drawImage(img,g.x,g.top,width,g.root-g.top);
+      continue;
+    }
+    const bend=treeBend(g,motion);
     if(i===1)card.firBend=bend;
     const count=card.cfg.eco?8:16;
     // Join the trunk segments at their ends. Snap the joints to physical
@@ -645,10 +627,6 @@ function drawTrees(c,w,h,card){
       c.transform(1,0,(next-dx)/height,1,0,0);
       const sy=(y-g.top)*img.height/(g.root-g.top),sh=height*img.height/(g.root-g.top);
       c.drawImage(img,0,sy,img.width,sh,0,0,width,height);
-      if(g.end===620&&Math.min(dx,next)<0){
-        c.translate(width,0);c.scale(-1,1);
-        c.drawImage(img,img.width*.77,sy,img.width*.23,sh,-width*.38,0,width*.38,height);
-      }
       c.restore();y=end;dx=next;
     }
   }
@@ -2989,9 +2967,10 @@ class Skyview extends HTMLElement {
       if(m&&Math.hypot(x-m.x,y-m.y)<m.r+1)continue;
       disc(sky,x,y,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9)*light.contrast)+')');
     }
+    let fir=null;
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
-      prepareFir(land,w,h,this);
+      fir=prepareFir(land,w,h,this);
       woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
@@ -3026,8 +3005,7 @@ class Skyview extends HTMLElement {
     cloud.globalCompositeOperation='source-atop';
     cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)-.14*light.moonlight+.25*cover+(storm?.24:0))+')';
     cloud.fillRect(0,0,768,256);
-    const trees=treeMotion(this)?treeLayers(land,this):null;
-    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,trees};
+    this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,fir};
   }
   draw(){
     if(!this.model||!this.isConnected)return;
@@ -3052,7 +3030,6 @@ class Skyview extends HTMLElement {
     if(this.transition?.subject&&lakeSubject&&this.transition.subject!==lakeSubject)this.transition=null;
     this.lakeSubject=lakeSubject;
     if(this.wasDriving!==driving(this)){this.wasDriving=driving(this);this.layers=null}
-    if(this.layers&&!!this.layers.trees!==!!treeMotion(this))this.layers=null;
     if(!this.layers||canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
       this.backdrop(w,h,d);

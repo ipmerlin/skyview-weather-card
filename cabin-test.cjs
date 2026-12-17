@@ -36,7 +36,23 @@ assert(swanPose(.9,4).size>swanPose(.9,0).size);
 // The root stays planted, wind reversal is continuous, and the elastic
 // response after a gust depends on time rather than frame count.
 const trees=require('node:vm').runInNewContext(require('fs').readFileSync('src/trees.js','utf8')+
-  '\n({treeBend,treeGroups,treeMotion})',{enabled:()=>true,clamp:n=>Math.min(1,Math.max(0,n))});
+  '\n({treeBend,treeGroups,treeMotion,drawTrees})',{enabled:()=>true,clamp:n=>Math.min(1,Math.max(0,n))});
+// Wind may transform the transparent fir sprite only. Never sample the
+// landscape (including while the cutout is still loading).
+const fir={width:106,height:200},draws=[];
+const treeCtx=new Proxy({getTransform:()=>({d:1}),drawImage:image=>draws.push(image)},
+  {get:(target,key)=>target[key]??(()=>{})});
+const forest={cfg:{},model:{wind:18},surface:{snow:0},t:4,motion:{matches:false},
+  layers:{land:{},fir:null}};
+trees.drawTrees(treeCtx,620,365,forest);
+assert.equal(draws.length,0);
+forest.layers.fir=fir;
+for(const wind of [18,-18,0]){
+  forest.model.wind=wind;forest.t+=10;
+  draws.length=0;
+  trees.drawTrees(treeCtx,620,365,forest);
+  assert(draws.length>=trees.treeGroups.length&&draws.every(image=>image===fir));
+}
 const pine=trees.treeGroups[0];
 function bendAt(time,wind,tree){
   tree.t=time;tree.model.wind=wind;
