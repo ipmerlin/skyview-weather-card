@@ -161,11 +161,16 @@ function foldedStar(g){
   g.restore();
 }
 // Three staggered circuits. Smooth fades with a short hold at each end.
+// Tree, roof and all their reflections share six alternating circuits.
+const circuitTimes=new Float64Array(6).fill(NaN),circuitLevels=new Float64Array(6);
 function garlandLevel(t,group){
   if(t==null)return 1;
+  const circuit=group*2;
+  if(circuitTimes[circuit]===t)return circuitLevels[circuit];
   const phase=tau*(t/4.8+group/3);
   const u=clamp(.5+.65*Math.cos(phase));
-  return u*u*(3-2*u);
+  circuitTimes[circuit]=t;
+  return circuitLevels[circuit]=u*u*(3-2*u);
 }
 function fairyBulb(c,x,y,index,day,pulse,size){
   const atlas=glassAtlas(),sx=index*96;

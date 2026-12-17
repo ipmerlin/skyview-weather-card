@@ -138,6 +138,26 @@ for(const [outdoor,elev,expected] of [[null,12,0],[null,-2,.5],[null,-9,1],[fals
   yard.shoreLighting(canvas,620,365,data);
   assert.equal(lamps.length,2+4*yard.pathSteps.length);
 }
+// Separate the diffuse snow pass from lake highlights and check the HA switch.
+const channelEdge=require('node:vm').runInNewContext(require('fs').readFileSync('src/surface.js','utf8')+'\nchannelEdge');
+const reflect=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+
+  '\nshoreReflections',{channelEdge,glassAtlas:()=>({}),garlandLevel:()=>1,clipLake:c=>{c.lake=true},
+    enabled:(card,key)=>card.cfg['show_'+key]!==false,clamp:n=>Math.min(1,Math.max(0,n))});
+function reflectionCount(outdoor,festive,ice,show_path=true,day=0){
+  const count=[0,0],ctx={save(){},restore(){},scale(){},drawImage(){count[this.lake?1:0]++}};
+  reflect(ctx,620,365,{festive,cabin:{outdoor},cfg:{show_path},motion:{matches:false},t:4,
+    light:{day},surface:{snow:1,ice},model:{wind:3,elev:-8},plates:{shore:{naturalWidth:1254}},
+    points:Array(350).fill([.5,.5,.5])});
+  return count;
+}
+assert.deepEqual(reflectionCount(false,false,0),[0,0]);
+assert.deepEqual(reflectionCount(true,true,0,true,1),[0,0]);
+assert.deepEqual(reflectionCount(true,false,1),[0,0]);
+assert(reflectionCount(true,false,0)[1]>reflectionCount(true,false,0,false)[1]);
+assert(reflectionCount(false,true,1)[0]>0);
+assert.equal(reflectionCount(false,true,1)[1],0);
+assert(reflectionCount(false,true,.5)[1]>0);
+assert(reflectionCount(true,true,.8)[1]<reflectionCount(true,true,0)[1]);
 assert(yard.pathSteps.every((p,i,all)=>!i||p[1]>all[i-1][1]));
 assert(yard.pathSteps.at(-1)[1]>302&&yard.pathSteps.at(-1)[1]<304);
 const visit=require('node:vm').runInNewContext(require('fs').readFileSync('src/wildlife.js','utf8')+'\nwildlifeVisit',{eventInterval:()=>97});

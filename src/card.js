@@ -430,6 +430,7 @@ class Skyview extends HTMLElement {
     const waves=enabled(this,'waves')?ripples(c,w,h,this,land):0;
     if(waves<1)lightPath(c,w,h,this.light,this,1-waves);
     if(this.festive)treeReflection(c,w,h,this);
+    shoreReflections(c,w,h,this);
     sceneEffects(c,w,h,this,'lake');
     if(this.cabin.present){c.save();c.scale(w/620,h/365);arrival(c,this);c.restore()}
     shoreDetails(c,w,h,this);

@@ -833,11 +833,16 @@ function foldedStar(g){
   g.restore();
 }
 // Three staggered circuits. Smooth fades with a short hold at each end.
+// Tree, roof and all their reflections share six alternating circuits.
+const circuitTimes=new Float64Array(6).fill(NaN),circuitLevels=new Float64Array(6);
 function garlandLevel(t,group){
   if(t==null)return 1;
+  const circuit=group*2;
+  if(circuitTimes[circuit]===t)return circuitLevels[circuit];
   const phase=tau*(t/4.8+group/3);
   const u=clamp(.5+.65*Math.cos(phase));
-  return u*u*(3-2*u);
+  circuitTimes[circuit]=t;
+  return circuitLevels[circuit]=u*u*(3-2*u);
 }
 function fairyBulb(c,x,y,index,day,pulse,size){
   const atlas=glassAtlas(),sx=index*96;
@@ -2197,6 +2202,8 @@ function shoreLighting(c,w,h,card){
       // Light reaches the bank and fades before the waterline.
       lampPool(c,x+dir*2,282,24,8,spill*(.27+.06*snow),-dir*.10);
       lampPool(c,x+dir*5,288,31,13,spill*.115,-dir*.15);
+      // Diffuse bounce across the snow below the lamp, short of the lake.
+      if(snow>0)lampPool(c,x+dir*3,286,21,11,spill*snow*.14,-dir*.08);
       lampPool(c,x,259,13,12,level*(.30-.23*day));
       lampPool(c,x,259,4.7,4.4,level*.46);
       lantern(c,x-5.3,255,10.6,28/1238,level);
@@ -2219,6 +2226,7 @@ function shoreLighting(c,w,h,card){
         c.save();c.translate(x,y);c.scale(scale,scale);
         c.globalCompositeOperation='screen';
         lampPool(c,-side*1.35,-.18,5,1.55,spill*.52);
+        if(snow>0)lampPool(c,-side*1.9,-.35,6.6,2.4,spill*snow*.20);
         c.globalCompositeOperation='source-over';c.globalAlpha=.75+.25*ambient;
         c.imageSmoothingQuality='high';
         oval(c,0,0,1.46,.38,'#090f1dc2');
@@ -2297,16 +2305,95 @@ function roofLights(snow){
   return bulbs;
 }
 
+function cabinBulbs(card){
+  if(!card.bulbs||card.roofSnow!==card.surface.snow){
+    card.roofSnow=card.surface.snow;
+    card.bulbs=roofLights(card.roofSnow);
+  }
+  return card.bulbs;
+}
+// Upper bound for the right bank at each reflection height. Include the
+// full wave excursion, sprite height and adjacent channel polygon vertices.
+// One extra unit covers the curvature between vertices in the GL shader.
+function reflectionBank(card){
+  const ice=card.surface.ice;
+  if(ice<=0||ice>=1)return null;
+  if(card.bankIce===ice)return card.bankBounds;
+  const bounds=card.bankBounds??=new Float32Array(68);
+  bounds.fill(0);
+  for(let i=0;i<=36;i++){
+    const y=i*68/36,x=channelEdge(i/36,ice,1)+1;
+    for(let row=Math.max(0,Math.floor(y)-7);row<=Math.min(67,Math.ceil(y)+7);row++)
+      bounds[row]=Math.max(bounds[row],x);
+  }
+  card.bankIce=ice;
+  return bounds;
+}
+// Draw the reflected light before the boats, people and falling snow.
+function shoreReflections(c,w,h,card){
+  const dark=(1-card.light.day)**2;
+  const level=outdoorLevel(card),{snow,ice}=card.surface;
+  if(!card.plates?.shore?.naturalWidth||dark<.01||(!level&&!card.festive))return;
+  if(ice>=1&&(!snow||!card.festive))return;
+  const t=card.cfg.animate===false||card.motion.matches?null:card.t;
+  const atlas=glassAtlas(),bulbs=card.festive?cabinBulbs(card):null;
+  c.save();c.scale(w/620,h/365);c.globalCompositeOperation='screen';
+  if(snow>0&&bulbs){
+    for(let n=0;n<bulbs.length;n++){
+      const [x,y]=bulbs[n],pulse=garlandLevel(t,n%3+.5);
+      if(!pulse&&!card.nativeStage)continue;
+      // A narrow wash above the eaves and a softer pool at the foot of the wall.
+      c.globalAlpha=dark*snow*pulse*.26;
+      c.drawImage(atlas,96*(n%5),96,96,96,x-7,y-6,14,9);
+      c.globalAlpha=dark*snow*pulse*.094*(1-(261-y)*.028);
+      c.drawImage(atlas,96*(n%5),96,96,96,x-15,273+(y-260)*.13,30,13);
+    }
+  }
+  if(ice<1){
+    const bank=reflectionBank(card);
+    clipLake(c,ice);
+    const breeze=clamp(Math.abs(card.model.wind)/12),clock=(t??0)*(.38+1.65*breeze);
+    // Each lamp keeps its own vertical axis. Short ripples break the reflection
+    // up horizontally and spread the light farther in a stronger wind.
+    function glints(x,tone,energy,seed,count,length,width){
+      // Preserve the GL keyframe layout across fades. Bound the largest
+      // possible horizontal motion (9 units) plus half the sprite width.
+      // Retain the fade sequence along antialiased ice edges.
+      if(!energy&&!ice&&!card.nativeStage)return;
+      const left=x-10-width*1.32;
+      for(let j=0;j<count;j++){
+        const [u,v,z]=card.points[(seed*13+j)%card.points.length];
+        const depth=(j+.85*v)/count;
+        const row=310+depth*length;
+        if(bank&&left>bank[Math.floor(row-298)])continue;
+        const wave=Math.sin(clock*(1+z)+seed*4+j*2.39);
+        const dx=(u-.5)*(1.5+depth*(3+8*breeze))+wave*(.4+2.35*breeze);
+        const span=width*(.58+.8*z)*(1+.9*breeze);
+        const y=row+wave*(.12+.6*breeze);
+        c.globalAlpha=dark*energy*(1-depth*.85)*(.8+.2*wave);
+        c.drawImage(atlas,tone*96,96,96,96,x+dx-span/2,y-1.6,span,3.2+v*1.7);
+      }
+    }
+    if(bulbs)for(let n=0;n<bulbs.length;n++){
+      const [x,y]=bulbs[n];
+      glints(x,n%5,garlandLevel(t,n%3+.5)*.49,n,4,43+(260-y)*.7,10);
+    }
+    if(level){
+      for(const [i,x] of lampPositions.entries())glints(x,3,level*.61,24+i,15,51,13);
+      if(enabled(card,'path'))for(const [i,[x,,half]] of pathSteps.entries()){
+        for(const side of [-1,1])glints(x+side*half,3,level*.35,27+2*i+side,5,31-3*i,8);
+      }
+    }
+  }
+  c.restore();
+}
 function shoreDetails(c,w,h,card){
   const {festive,t,light:{day}}=card;
   if(!card.plates?.shore?.naturalWidth)return;
   const camp=hasCamp(card);
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
   if(festive){
-    if(card.roofSnow!==card.surface.snow){
-      card.roofSnow=card.surface.snow;
-      card.bulbs=roofLights(card.roofSnow);
-    }
+    cabinBulbs(card);
     c.strokeStyle='#17211ea8';c.lineWidth=.34;c.beginPath();
     for(const [x,y] of card.bulbs)c.lineTo(x,y-.55);
     c.stroke();
@@ -3660,6 +3747,7 @@ class Skyview extends HTMLElement {
     const waves=enabled(this,'waves')?ripples(c,w,h,this,land):0;
     if(waves<1)lightPath(c,w,h,this.light,this,1-waves);
     if(this.festive)treeReflection(c,w,h,this);
+    shoreReflections(c,w,h,this);
     sceneEffects(c,w,h,this,'lake');
     if(this.cabin.present){c.save();c.scale(w/620,h/365);arrival(c,this);c.restore()}
     shoreDetails(c,w,h,this);
