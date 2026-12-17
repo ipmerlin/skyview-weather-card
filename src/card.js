@@ -313,6 +313,7 @@ class Skyview extends HTMLElement {
       // Retain reflected skylight on glass, metal and fabric at small display sizes.
       land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
+      snowman(land,w,h,this,true);
       shoreLighting(land,w,h,this);
       land.globalAlpha=power*(this.cabin.light===null ? .85*(1-day):.92);
       if(land.globalAlpha>0){
@@ -428,6 +429,7 @@ class Skyview extends HTMLElement {
     if(this.festive)holidayTree(c,w,h,this);
     const waves=enabled(this,'waves')?ripples(c,w,h,this,land):0;
     if(waves<1)lightPath(c,w,h,this.light,this,1-waves);
+    if(this.festive)treeReflection(c,w,h,this);
     sceneEffects(c,w,h,this,'lake');
     if(this.cabin.present){c.save();c.scale(w/620,h/365);arrival(c,this);c.restore()}
     shoreDetails(c,w,h,this);

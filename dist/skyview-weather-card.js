@@ -776,6 +776,9 @@ function glassAtlas(){
   }
   glassBall(g,0,[235,24,30]);
   glassBall(g,96,[248,157,33]);
+  // Tint only the ornament row. Keep the bulbs, sockets and star unchanged.
+  g.save();g.globalCompositeOperation='source-atop';g.fillStyle='rgba(6,10,19,.17)';
+  g.fillRect(0,192,192,96);g.restore();
   foldedStar(g);
   return holidayAtlas=canvas;
 }
@@ -845,6 +848,39 @@ function fairyBulb(c,x,y,index,day,pulse,size){
   c.globalAlpha=pulse*(.98-.65*day);
   c.drawImage(atlas,sx,96,96,96,x-5*size,y-5*size,10*size,10*size);
   c.globalCompositeOperation='source-over';c.globalAlpha=1;
+}
+// Soft spill on the snow, then broken specular highlights on open water.
+function treeReflection(c,w,h,card){
+  const dark=(1-card.light.day)**2;
+  if(dark<.01)return;
+  const {snow,ice}=card.surface;
+  const t=card.cfg.animate===false||card.motion.matches?null:card.t;
+  const atlas=glassAtlas(),wind=clamp(Math.abs(card.model.wind)/12);
+  c.save();c.scale(w/620,h/365);c.globalCompositeOperation='screen';
+  if(snow>0){
+    // Bottom row of the garland. Overlap adjacent colours so no single
+    // circuit flashes the entire bank or the snowman's shadow.
+    for(let i=0;i<11;i++){
+      const x=432+(i-5)*3.64;
+      c.globalAlpha=dark*snow*(.034+.093*garlandLevel(t,(i+8)%3));
+      c.drawImage(atlas,96*((i+8)%5),96,96,96,x-23,264+Math.sin(i),46,25);
+    }
+    lampPool(c,432,281,28,8,dark*snow*.09);
+  }
+  if(ice<1){
+    clipLake(c,ice);
+    const clock=(t??0)*(.38+wind*1.65);
+    for(let i=0;i<56;i++){
+      const [u,v,z]=card.points[90+i],j=i%11;
+      const wave=Math.sin(clock*(1+z)+i*2.39);
+      const x=432+(j-5)*3.6+(u-.5)*(3+wind*14)+wave*(.6+wind*2);
+      const y=309+v*54+wave*(.18+.45*wind);
+      const span=(6+8*z)*(1+.85*wind);
+      c.globalAlpha=dark*(1-v)**.8*(.06+.34*garlandLevel(t,(j+8)%3))*(.77+.23*wave);
+      c.drawImage(atlas,96*((j+8)%5),96,96,96,x-span*.5,y-1.6,span,3.2+z*2);
+    }
+  }
+  c.restore();
 }
 function holidayTree(c,w,h,card){
   const {day}=card.light;
@@ -2814,12 +2850,17 @@ function woodpile(c,w,h,card){
 }
 // Bake the opaque figure and its contact shadow before the night tint and
 // the lamp glow. Dimming the sprite's alpha would reveal the trees behind it.
-function snowman(c,w,h,card){
+function snowman(c,w,h,card,bounce=false){
   if(card.season!=='winter'||!enabled(card,'snowman')||card.surface.snow<=.42||card.model.unavailable)return;
   const atlas=loadPlate(card,'village'),k=atlas.naturalWidth/1254;
   if(!k)return;
   c.save();c.scale(w/620,h/365);c.translate(452,285);
-  c.save();c.scale(1,.23);flare(c,-.8,-1,5.6,'#10193280');c.restore();
+  if(bounce){
+    c.globalCompositeOperation='screen';
+    c.globalAlpha=.115*(1-card.light.day);
+  }else{
+    c.save();c.scale(1,.23);flare(c,-.8,-1,5.6,'#10193280');c.restore();
+  }
   c.imageSmoothingQuality='high';
   c.drawImage(atlas,332*k,941*k,278*k,313*k,-6,-14,12,14);
   c.restore();
@@ -3502,6 +3543,7 @@ class Skyview extends HTMLElement {
       // Retain reflected skylight on glass, metal and fabric at small display sizes.
       land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
+      snowman(land,w,h,this,true);
       shoreLighting(land,w,h,this);
       land.globalAlpha=power*(this.cabin.light===null ? .85*(1-day):.92);
       if(land.globalAlpha>0){
@@ -3617,6 +3659,7 @@ class Skyview extends HTMLElement {
     if(this.festive)holidayTree(c,w,h,this);
     const waves=enabled(this,'waves')?ripples(c,w,h,this,land):0;
     if(waves<1)lightPath(c,w,h,this.light,this,1-waves);
+    if(this.festive)treeReflection(c,w,h,this);
     sceneEffects(c,w,h,this,'lake');
     if(this.cabin.present){c.save();c.scale(w/620,h/365);arrival(c,this);c.restore()}
     shoreDetails(c,w,h,this);

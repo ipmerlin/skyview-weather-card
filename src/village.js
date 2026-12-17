@@ -53,12 +53,17 @@ function woodpile(c,w,h,card){
 }
 // Bake the opaque figure and its contact shadow before the night tint and
 // the lamp glow. Dimming the sprite's alpha would reveal the trees behind it.
-function snowman(c,w,h,card){
+function snowman(c,w,h,card,bounce=false){
   if(card.season!=='winter'||!enabled(card,'snowman')||card.surface.snow<=.42||card.model.unavailable)return;
   const atlas=loadPlate(card,'village'),k=atlas.naturalWidth/1254;
   if(!k)return;
   c.save();c.scale(w/620,h/365);c.translate(452,285);
-  c.save();c.scale(1,.23);flare(c,-.8,-1,5.6,'#10193280');c.restore();
+  if(bounce){
+    c.globalCompositeOperation='screen';
+    c.globalAlpha=.115*(1-card.light.day);
+  }else{
+    c.save();c.scale(1,.23);flare(c,-.8,-1,5.6,'#10193280');c.restore();
+  }
   c.imageSmoothingQuality='high';
   c.drawImage(atlas,332*k,941*k,278*k,313*k,-6,-14,12,14);
   c.restore();
