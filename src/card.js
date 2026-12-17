@@ -299,7 +299,8 @@ class Skyview extends HTMLElement {
       valleyVisibility(land,w,h,this);
       woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
-      if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
+      const power=windowPower(this);
+      if(power<1)darkWindows(land,w,h,day,this.surface.ice,1-power,this.buffers);
       land.globalCompositeOperation='source-atop';
       land.fillStyle='rgba(3,17,48,'+(.72*(1-day)+.13*cover-.18*light.moonlight)+')';
       land.fillRect(0,0,w,h);
@@ -312,11 +313,22 @@ class Skyview extends HTMLElement {
       land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
       shoreLighting(land,w,h,this);
-      land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
-      for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
+      land.globalAlpha=power*(this.cabin.light===null ? .85*(1-day):.92);
+      if(land.globalAlpha>0){
+        land.save();
+        land.globalCompositeOperation='source-over';
+        land.globalAlpha*=.92;
+        land.drawImage(cabinGlass(this),1310*w/1672,655*h/941,151*w/1672,52*h/941);
+        land.restore();
+      }
+      for(const [x,y,r] of [[1346,682,36],[1436,684,25],[1349,850,42]]){
         if(y>800&&this.surface.ice>0)continue;
         land.save();
         land.scale(w/1672,h/941);
+        if(y<800){
+          land.globalAlpha*=.16;
+          land.translate(0,y*.28);land.scale(1,.72);
+        }
         const light=land.createRadialGradient(x,y,0,x,y,r*1.6);
         light.addColorStop(0,'#ffb838');
         light.addColorStop(.5,'#ff801067');

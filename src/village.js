@@ -83,7 +83,7 @@ function village(c,w,h,card){
       const on=clamp((5-elev-delay)*.55)*clamp((t-delay)*1.6);
       // Add only the warm glow. The photograph already contains the panes and frames.
       c.save();c.globalCompositeOperation='screen';
-      c.globalAlpha=on*.3;flare(c,x,264,15,'#ffb044');c.restore();
+      c.globalAlpha=on*.075;flare(c,x,264,13,'#ffb044');c.restore();
     }
   }
   const occupied=cabin.present!==false;

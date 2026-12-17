@@ -157,18 +157,26 @@ function foldedStar(g){
   }
   g.restore();
 }
+// Three staggered circuits. Smooth fades with a short hold at each end.
+function garlandLevel(t,group){
+  if(t==null)return 1;
+  const phase=tau*(t/4.8+group/3);
+  const u=clamp(.5+.65*Math.cos(phase));
+  return u*u*(3-2*u);
+}
 function fairyBulb(c,x,y,index,day,pulse,size){
   const atlas=glassAtlas(),sx=index*96;
-  c.globalAlpha=.96;
+  const glass=.09+.14*day;
+  c.globalAlpha=glass+(.98-glass)*pulse;
   c.drawImage(atlas,sx,0,96,96,x-1.6*size,y-1.6*size,3.2*size,3.2*size);
   c.globalCompositeOperation='screen';
-  c.globalAlpha=pulse*(.84-.68*day);
+  c.globalAlpha=pulse*(.98-.65*day);
   c.drawImage(atlas,sx,96,96,96,x-5*size,y-5*size,10*size,10*size);
   c.globalCompositeOperation='source-over';c.globalAlpha=1;
 }
 function holidayTree(c,w,h,card){
   const {day}=card.light;
-  const t=card.cfg.effects===false?0:card.t;
+  const t=card.cfg.animate===false||card.motion.matches?null:card.t;
   c.save();
   c.scale(w/620,h/365);
   c.translate(432,207);
@@ -183,7 +191,7 @@ function holidayTree(c,w,h,card){
     c.lineWidth=.37;c.strokeStyle='#17231eca';c.stroke();
     for(let j=0;j<n;j++){
       const u=2*j/(n-1)-1,v=curve(u),x=half*u+shift(v);
-      const pulse=.85+.15*Math.sin(t*1.6+j*1.6+row*2);
+      const pulse=garlandLevel(t,(j+2*row)%3);
       fairyBulb(c,x,v+.82,(row*2+j)%5,day,pulse,1.04);
     }
     for(const side of [-1,1]){

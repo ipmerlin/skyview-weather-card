@@ -8,6 +8,7 @@ function outdoorLevel(card){
   return dusk*dusk*(3-2*dusk);
 }
 function lampPool(c,x,y,rx,ry,strength,tilt=0){
+  if(strength<=0)return;
   c.save();c.translate(x,y);c.rotate(tilt);c.scale(rx,ry);
   c.globalAlpha=strength;
   const g=c.createRadialGradient(0,0,0,0,0,1);
@@ -47,7 +48,7 @@ function shoreLighting(c,w,h,card){
   if(!atlas?.naturalWidth)return;
   const {day,ambient}=card.light,snow=card.surface.snow;
   const level=outdoorLevel(card),spill=level*(1-day)**2;
-  const path=(card.isPreview?card.previewHoliday:card.holiday)&&enabled(card,'path');
+  const path=enabled(card,'path');
   if(!level&&!path)return;
   c.save();c.scale(w/620,h/365);
   if(level){
@@ -73,17 +74,25 @@ function shoreLighting(c,w,h,card){
   if(path){
     const k=atlas.naturalWidth/1254;
     for(const [i,[cx,ground,half]] of pathSteps.entries()){
-      const y=ground+snow*(.6+i*.13),scale=.87+i*.052;
+      const y=ground+snow*(.6+i*.13),scale=1.19+i*.076;
       for(const side of [-1,1]){
         const x=cx+side*half;
         c.save();c.translate(x,y);c.scale(scale,scale);
         c.globalCompositeOperation='screen';
         lampPool(c,-side*1.35,-.18,5,1.55,spill*.52);
-        c.globalCompositeOperation='source-over';c.globalAlpha=.6+.4*ambient;
+        c.globalCompositeOperation='source-over';c.globalAlpha=.75+.25*ambient;
+        c.imageSmoothingQuality='high';
         oval(c,0,0,1.46,.38,'#090f1dc2');
         // Use the glass and metal of the full-size lantern, with a shorter post.
         c.drawImage(atlas,18*k,420*k,257*k,830*k,-1.62,-3.3,3.24,3.42);
         c.drawImage(atlas,18*k,16*k,257*k,405*k,-1.62,-5.7,3.24,2.52);
+        // A cool sky reflection keeps the unlit glass distinct from the dark post.
+        if(day>0&&level<1){
+          c.save();c.globalAlpha=day*(1-level)*.65;
+          stroke(c,'#b8d5ea',.17,-.65,-4.95,.68,-4.95);
+          stroke(c,'#c7e1ef',.22,-.14,-4.86,-.08,-4.46);
+          c.restore();
+        }
         if(level){
           c.globalCompositeOperation='screen';
           lampPool(c,0,-4.66,4,3.4,level*(.61-.49*day));
@@ -163,7 +172,7 @@ function shoreDetails(c,w,h,card){
     for(const [x,y] of card.bulbs)c.lineTo(x,y-.55);
     c.stroke();
     for(const [n,[x,y]] of card.bulbs.entries()){
-      const pulse=.90+.10*Math.sin(t*1.35+n*.78);
+      const pulse=garlandLevel(card.cfg.animate===false||card.motion.matches?null:t,n%3+.5);
       fairyBulb(c,x,y+.55,n%5,day,pulse,.92);
     }
   }

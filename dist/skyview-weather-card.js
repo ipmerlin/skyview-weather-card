@@ -807,18 +807,26 @@ function foldedStar(g){
   }
   g.restore();
 }
+// Three staggered circuits. Smooth fades with a short hold at each end.
+function garlandLevel(t,group){
+  if(t==null)return 1;
+  const phase=tau*(t/4.8+group/3);
+  const u=clamp(.5+.65*Math.cos(phase));
+  return u*u*(3-2*u);
+}
 function fairyBulb(c,x,y,index,day,pulse,size){
   const atlas=glassAtlas(),sx=index*96;
-  c.globalAlpha=.96;
+  const glass=.09+.14*day;
+  c.globalAlpha=glass+(.98-glass)*pulse;
   c.drawImage(atlas,sx,0,96,96,x-1.6*size,y-1.6*size,3.2*size,3.2*size);
   c.globalCompositeOperation='screen';
-  c.globalAlpha=pulse*(.84-.68*day);
+  c.globalAlpha=pulse*(.98-.65*day);
   c.drawImage(atlas,sx,96,96,96,x-5*size,y-5*size,10*size,10*size);
   c.globalCompositeOperation='source-over';c.globalAlpha=1;
 }
 function holidayTree(c,w,h,card){
   const {day}=card.light;
-  const t=card.cfg.effects===false?0:card.t;
+  const t=card.cfg.animate===false||card.motion.matches?null:card.t;
   c.save();
   c.scale(w/620,h/365);
   c.translate(432,207);
@@ -833,7 +841,7 @@ function holidayTree(c,w,h,card){
     c.lineWidth=.37;c.strokeStyle='#17231eca';c.stroke();
     for(let j=0;j<n;j++){
       const u=2*j/(n-1)-1,v=curve(u),x=half*u+shift(v);
-      const pulse=.85+.15*Math.sin(t*1.6+j*1.6+row*2);
+      const pulse=garlandLevel(t,(j+2*row)%3);
       fairyBulb(c,x,v+.82,(row*2+j)%5,day,pulse,1.04);
     }
     for(const side of [-1,1]){
@@ -867,7 +875,7 @@ const options={
   arrival:'Проезд и фары автомобиля',exhaust:'Пар из выхлопной трубы',windows:'Вечерние огни в окнах',
   galaxy:'Млечный Путь',satellite:'Спутники',stormcloud:'Грозовые тучи',distant:'Зарницы',
   peaks:'Подсветка вершин',reflection:'Отражение сияния',fireworks:'Новогодний салют',
-  gifts:'Подарки',path:'Праздничная подсветка дорожки',balloons:'Воздушные шары',
+  gifts:'Подарки',path:'Фонари на спуске к воде',balloons:'Воздушные шары',
   wildlife:'Звери',skaters:'Конькобежцы',aircraft:'Самолёты и вертолёты',camp:'Лагерь на берегу',
   boat:'Лодка',fish:'Рыба',aurora:'Северное сияние',avalanche:'Лавина',comet:'Комета',
   meteor:'Падающие звёзды',glass:'Капли на стекле',decor:'Ёлка и гирлянда'
@@ -1070,7 +1078,11 @@ function cabinState(card){
   return {light:visit?true:read(cfg.light_entity),heating:read(cfg.heating_entity),
     outdoor:visit?true:read(cfg.outdoor_light_entity),present:visit?true:read(cfg.presence_entity)};
 }
-function darkWindows(c,w,h,day,ice){
+function windowPower(card){
+  if(card.cabin.light!==null)return card.cabin.light?1:0;
+  return clamp((6-card.model.elev)/4);
+}
+function darkWindows(c,w,h,day,ice,amount,buffers){
   // Cool the amber highlights in the cached landscape, retaining the actual
   // muntins, glass detail and slight seasonal shifts in the window outlines.
   const offset=c.canvas.cropTop||0,sx=c.canvas.width/1672,sy=(c.canvas.height+offset)/941;
@@ -1082,26 +1094,64 @@ function darkWindows(c,w,h,day,ice){
     const edge=x<1390?Math.min(x-1310,1383-x,y-655,707-y):Math.min(x-1409,1461-x,y-661,705-y);
     if(edge<=0)continue;
     const n=(j*patch.width+i)*4,r=pixels[n],g=pixels[n+1],b=pixels[n+2];
-    const weight=clamp(edge/9)*clamp((r-b-18)/56);
+    const weight=amount*clamp(edge/9)*clamp((r-b-18)/56);
     const lum=(r*.32+g*.58+b*.1)*(.35+.16*day);
     pixels[n]+=weight*(lum*.73-r);
     pixels[n+1]+=weight*(lum*.96-g);
     pixels[n+2]+=weight*(lum*1.17-b);
   }
   c.putImageData(patch,left,top-offset);
+  if(ice>=1)return;
   c.save();c.scale(w/1672,h/941);
   // Suppress the amber reflection baked into the original water texture.
   c.scale(1672/620,941/365);clipLake(c,ice);c.scale(620/1672,365/941);
-  for(const x of [1346,1436]){
-    const g=c.createLinearGradient(x-65,0,x+65,0);
-    g.addColorStop(0,'#1b334d00');g.addColorStop(.26,'#1b334df5');
-    g.addColorStop(.74,'#1b334df5');g.addColorStop(1,'#1b334d00');
-    c.fillStyle=g;c.fillRect(x-65,792,130,150);
+  // Neutralize only amber pixels so the daytime lake retains its texture.
+  const wx=Math.floor(1278*sx),wy=Math.floor(792*sy)-offset;
+  const water=c.getImageData(wx,wy,Math.ceil(224*sx),c.canvas.height-wy);
+  const a=water.data;
+  for(let i=0;i<a.length;i+=4){
+    const warm=amount*clamp((a[i]-a[i+2]-18)/56);
+    if(!warm)continue;
+    const value=a[i]*.32+a[i+1]*.58+a[i+2]*.1;
+    a[i]+=warm*(value*.73-a[i]);
+    a[i+1]+=warm*(value*.96-a[i+1]);
+    a[i+2]+=warm*(value*1.17-a[i+2]);
   }
+  const tile=buffers.windowWater??=document.createElement('canvas');
+  if(tile.width!==water.width||tile.height!==water.height){tile.width=water.width;tile.height=water.height}
+  tile.getContext('2d').putImageData(water,0,0);
+  c.setTransform(1,0,0,1,0,0);
+  c.drawImage(tile,wx,wy);
   c.restore();
 }
 if(!customElements.get('skyview-weather-editor'))customElements.define('skyview-weather-editor',SkyviewEditor);
 
+
+// Recover the lit glass from the same seasonal blend as the cabin, before night shading.
+function cabinGlass(card){
+  const tile=card.buffers.glass??=document.createElement('canvas');
+  const key=[card.season,card.surface.snow,card.pic.naturalWidth,
+    card.plates?.summer?.naturalWidth,card.plates?.winter?.naturalWidth].join('/');
+  if(tile.glassKey===key)return tile;
+  tile.width=302;tile.height=104;
+  const c=tile.getContext('2d',{willReadFrequently:true});
+  c.setTransform(2,0,0,2,-2620,-1310);
+  drawSurface(c,1672,941,card);
+  const patch=c.getImageData(0,0,tile.width,tile.height),p=patch.data;
+  for(let n=0;n<p.length;n+=4){
+    const x=1310+(n/4%tile.width+.5)/2,y=655+(Math.floor(n/4/tile.width)+.5)/2;
+    const front=x<1390;
+    const edge=front?Math.min(x-1315,1374-x,y-660,706-y):Math.min(x-1416,1456-x,y-665,704-y);
+    const r=p[n],g=p[n+1],b=p[n+2];
+    // Keep dark timber and cold highlights out of the emissive layer.
+    p[n+3]*=clamp(edge/6)*clamp((r-82)/118)*clamp((g-40)/85)*clamp((r-b)/50);
+    p[n+1]=g*(front?1.06:.98);
+    p[n+2]=b*.8+g*(front?.32:.24);
+  }
+  c.putImageData(patch,0,0);
+  tile.glassKey=key;
+  return tile;
+}
 
 // Recover hour angle from horizontal coordinates. Fit rise and set to the
 // panorama edges while keeping high summer arcs above low winter arcs.
@@ -2018,6 +2068,7 @@ function outdoorLevel(card){
   return dusk*dusk*(3-2*dusk);
 }
 function lampPool(c,x,y,rx,ry,strength,tilt=0){
+  if(strength<=0)return;
   c.save();c.translate(x,y);c.rotate(tilt);c.scale(rx,ry);
   c.globalAlpha=strength;
   const g=c.createRadialGradient(0,0,0,0,0,1);
@@ -2057,7 +2108,7 @@ function shoreLighting(c,w,h,card){
   if(!atlas?.naturalWidth)return;
   const {day,ambient}=card.light,snow=card.surface.snow;
   const level=outdoorLevel(card),spill=level*(1-day)**2;
-  const path=(card.isPreview?card.previewHoliday:card.holiday)&&enabled(card,'path');
+  const path=enabled(card,'path');
   if(!level&&!path)return;
   c.save();c.scale(w/620,h/365);
   if(level){
@@ -2083,17 +2134,25 @@ function shoreLighting(c,w,h,card){
   if(path){
     const k=atlas.naturalWidth/1254;
     for(const [i,[cx,ground,half]] of pathSteps.entries()){
-      const y=ground+snow*(.6+i*.13),scale=.87+i*.052;
+      const y=ground+snow*(.6+i*.13),scale=1.19+i*.076;
       for(const side of [-1,1]){
         const x=cx+side*half;
         c.save();c.translate(x,y);c.scale(scale,scale);
         c.globalCompositeOperation='screen';
         lampPool(c,-side*1.35,-.18,5,1.55,spill*.52);
-        c.globalCompositeOperation='source-over';c.globalAlpha=.6+.4*ambient;
+        c.globalCompositeOperation='source-over';c.globalAlpha=.75+.25*ambient;
+        c.imageSmoothingQuality='high';
         oval(c,0,0,1.46,.38,'#090f1dc2');
         // Use the glass and metal of the full-size lantern, with a shorter post.
         c.drawImage(atlas,18*k,420*k,257*k,830*k,-1.62,-3.3,3.24,3.42);
         c.drawImage(atlas,18*k,16*k,257*k,405*k,-1.62,-5.7,3.24,2.52);
+        // A cool sky reflection keeps the unlit glass distinct from the dark post.
+        if(day>0&&level<1){
+          c.save();c.globalAlpha=day*(1-level)*.65;
+          stroke(c,'#b8d5ea',.17,-.65,-4.95,.68,-4.95);
+          stroke(c,'#c7e1ef',.22,-.14,-4.86,-.08,-4.46);
+          c.restore();
+        }
         if(level){
           c.globalCompositeOperation='screen';
           lampPool(c,0,-4.66,4,3.4,level*(.61-.49*day));
@@ -2173,7 +2232,7 @@ function shoreDetails(c,w,h,card){
     for(const [x,y] of card.bulbs)c.lineTo(x,y-.55);
     c.stroke();
     for(const [n,[x,y]] of card.bulbs.entries()){
-      const pulse=.90+.10*Math.sin(t*1.35+n*.78);
+      const pulse=garlandLevel(card.cfg.animate===false||card.motion.matches?null:t,n%3+.5);
       fairyBulb(c,x,y+.55,n%5,day,pulse,.92);
     }
   }
@@ -2742,7 +2801,7 @@ function village(c,w,h,card){
       const on=clamp((5-elev-delay)*.55)*clamp((t-delay)*1.6);
       // Add only the warm glow. The photograph already contains the panes and frames.
       c.save();c.globalCompositeOperation='screen';
-      c.globalAlpha=on*.3;flare(c,x,264,15,'#ffb044');c.restore();
+      c.globalAlpha=on*.075;flare(c,x,264,13,'#ffb044');c.restore();
     }
   }
   const occupied=cabin.present!==false;
@@ -3375,7 +3434,8 @@ class Skyview extends HTMLElement {
       valleyVisibility(land,w,h,this);
       woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
-      if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
+      const power=windowPower(this);
+      if(power<1)darkWindows(land,w,h,day,this.surface.ice,1-power,this.buffers);
       land.globalCompositeOperation='source-atop';
       land.fillStyle='rgba(3,17,48,'+(.72*(1-day)+.13*cover-.18*light.moonlight)+')';
       land.fillRect(0,0,w,h);
@@ -3388,11 +3448,22 @@ class Skyview extends HTMLElement {
       land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
       shoreLighting(land,w,h,this);
-      land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
-      for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
+      land.globalAlpha=power*(this.cabin.light===null ? .85*(1-day):.92);
+      if(land.globalAlpha>0){
+        land.save();
+        land.globalCompositeOperation='source-over';
+        land.globalAlpha*=.92;
+        land.drawImage(cabinGlass(this),1310*w/1672,655*h/941,151*w/1672,52*h/941);
+        land.restore();
+      }
+      for(const [x,y,r] of [[1346,682,36],[1436,684,25],[1349,850,42]]){
         if(y>800&&this.surface.ice>0)continue;
         land.save();
         land.scale(w/1672,h/941);
+        if(y<800){
+          land.globalAlpha*=.16;
+          land.translate(0,y*.28);land.scale(1,.72);
+        }
         const light=land.createRadialGradient(x,y,0,x,y,r*1.6);
         light.addColorStop(0,'#ffb838');
         light.addColorStop(.5,'#ff801067');

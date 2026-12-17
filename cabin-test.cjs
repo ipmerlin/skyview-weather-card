@@ -75,6 +75,19 @@ for(const fps of [24,60]){
   assert.equal(bendAt(23,0,tree),0);
 }
 const first=surface(null,0,false,-4,.16);
+const garland=require('node:vm').runInNewContext(require('fs').readFileSync('src/weather-fx.js','utf8')+'\ngarlandLevel',
+  {tau:2*Math.PI,clamp:n=>Math.min(1,Math.max(0,n))});
+for(const shift of [0,.5]){
+  const groups=[shift,1+shift,2+shift];
+  for(const g of groups){
+    assert.equal(garland(null,g),1);
+    const cycle=Array.from({length:145},(_,i)=>garland(i/30,g));
+    assert.equal(Math.max(...cycle),1);assert.equal(Math.min(...cycle),0);
+    assert(Math.abs(cycle[0]-cycle[144])<1e-8);
+    assert(cycle.every((v,i)=>!i||Math.abs(v-cycle[i-1])<.05));
+  }
+  for(let i=0;i<144;i++)assert(groups.some(g=>garland(i/30,g)>.8));
+}
 const holiday=require('node:vm').runInNewContext(require('fs').readFileSync('src/weather-fx.js','utf8')+'\nisHoliday');
 for(const [date,expected] of [
   ['2026-12-14T20:59Z',false],['2026-12-14T21:00Z',true],
@@ -108,6 +121,8 @@ for(const [outdoor,elev,expected] of [[null,12,0],[null,-2,.5],[null,-9,1],[fals
   assert.equal(lamps.length,2);
   yard.shoreLighting(canvas,620,365,data);
   assert.equal(pools.length>0,expected>0);
+  assert.equal(lamps.length,2+4*yard.pathSteps.length);
+  lamps.length=2;
   data.holiday=true;
   yard.shoreLighting(canvas,620,365,data);
   assert.equal(lamps.length,2+4*yard.pathSteps.length);
