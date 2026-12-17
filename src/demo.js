@@ -33,7 +33,7 @@ const sceneList=[
   ['Вертолёт над долиной','autumn','morning','clear',8,3],
   ['Серые вороны','winter','day','clear',5,1,2,null,null,'crows'],
   ['Большие синицы','winter','morning','clear',5,1,2,null,null,'tits'],
-  ['Лебеди с птенцами','spring','day','clear',9,2,2,null,null,'swans'],
+  ['Лебеди с птенцами','spring','day','clear',29,2,2,null,null,'swans'],
   ['Светлячки','summer','night','clear',4,3,1,null,null,'fireflies'],
   ['Дымка над водой','summer','dawn','clear',2,3,1,null,null,'mist'],
   ['Радуга после дождя','spring','morning','partlycloudy',2,3,2,null,null,'rainbow'],
@@ -85,7 +85,7 @@ dialog #windValue{min-width:68px;text-align:right;font-variant-numeric:tabular-n
 @media(max-height:620px){dialog #preview skyview-weather-card{--preview-min:200px}}
 @media(max-width:390px){dialog .controls{padding:8px;gap:6px}dialog .pair{gap:6px}dialog header{padding:2px 10px 2px 15px}dialog select{margin-top:2px}dialog select,dialog button{font-size:13px;padding:0 5px}dialog .row{gap:5px}}
 `;
-function openDemo(host){
+function openDemo(host,fullscreen=false){
   if(host.el('dialog'))return;
   const dialog=document.createElement('dialog');
   dialog.setAttribute('aria-label','Демонстрация погоды');
@@ -122,11 +122,13 @@ function openDemo(host){
     if(!['sunny','clear-night','exceptional'].includes(key))weather.add(new Option(label,key));
   }
   names.forEach((name,i)=>phase.add(new Option(name,i)));
-  const preview=document.createElement(tag);
+  const preview=fullscreen?host:document.createElement(tag);
   preview.isPreview=true;
+  if(!fullscreen){
   preview.el('#weather').tabIndex=-1;
   preview.setConfig({entity:'weather.preview',name:'Демо',preview_effects:true});
   el('preview').append(preview);
+  }else el('back').textContent='На весь экран';
   let index=0,interval,manualWind;
   function show(start,position){
     const [,elevation,azimuth]=position??times[time.value],night=elevation<0;
@@ -142,6 +144,10 @@ function openDemo(host){
     const temperature=({snowy:-5,blizzard:-13,'snowy-rainy':1,hail:6})[state]??
       ({spring:14,summer:25,autumn:10,winter:preview.winterTemp??-6}[season.value]-cooling);
     if(start!=null)preview.t=start;
+    if(fullscreen){
+      preview.cfg.entity='weather.preview';
+      preview.cfg.name='Демо';
+    }
     preview.hass={config:host.ha.config,states:{
       'weather.preview':{state,attributes:{temperature,temperature_unit:'°C',humidity:Math.round(52+cloud_coverage*.42),wind_speed,wind_speed_unit:'m/s',cloud_coverage}},
       'sun.sun':{attributes:{elevation,azimuth,rising:position?minutes<720:azimuth<180}},
@@ -158,6 +164,7 @@ function openDemo(host){
     preview.previewFlight=({'Пролёт самолёта':'jet','Вертолёт над долиной':'helicopter'})[sceneList[index][0]];
     preview.showAurora=sceneList[index][0]==='Северное сияние';
     preview.showAvalanche=sceneList[index][0]==='Лавина в горах';
+    if(fullscreen)dialog.classList.toggle('left',preview.showAvalanche);
     preview.previewHoliday=preview.feature==='fireworks'||sceneList[index][0]==='Новый год';
     const [,s,t,k,start,p,wind,animal]=sceneList[index];
     preview.previewAnimal=animal;
@@ -217,6 +224,7 @@ function openDemo(host){
     }
   }
   function resetFeature(){
+    if(fullscreen)dialog.classList.remove('left');
     preview.feature=null;preview.previewFlight=null;preview.previewVisit=false;
     preview.showAurora=false;preview.showAvalanche=false;preview.previewHoliday=false;
     preview.previewAnimal=null;preview.tracks=[];preview.winterTemp=undefined;
@@ -258,6 +266,27 @@ function openDemo(host){
     autoplay(false);
     if(dialog.open)dialog.close();
     dialog.remove();host.closeDemo=null;host.run();
+  }
+  if(fullscreen){
+    host.disposeControls=close;
+    dialog.oncancel=e=>{e.preventDefault();dialog.close()};
+    el('close').onclick=el('back').onclick=()=>dialog.close();
+    host.shadowRoot.append(dialog);
+    dialog.showModal();
+    const m=host.model;
+    season.value=host.season;
+    time.value=m.elev<0?'night':'day';
+    weather.value=['sunny','clear-night'].includes(m.kind)?'clear':m.kind;
+    phase.value=String(Math.round(m.p*8)%8);
+    manualWind=Math.abs(m.wind);
+    el('breeze').value=String(manualWind);
+    el('windValue').textContent=fmt(manualWind)+' м/с';
+    index=sceneList.findIndex(row=>host.feature?row[9]===host.feature:
+      host.showAurora?row[0]==='Северное сияние':row[1]===season.value&&row[2]===time.value&&row[3]===weather.value&&!row[9]&&row[7]==null);
+    preset.value=index<0?'manual':String(index);
+    if(index<0)index=0;
+    preset.focus();
+    return;
   }
   host.closeDemo=close;
   dialog.oncancel=e=>{e.preventDefault();close()};

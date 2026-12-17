@@ -392,7 +392,9 @@ function updateSurface(card,now){
   const temp=unavailable||a.temperature==null?NaN:Number(a.temperature);
   const celsius=a.temperature_unit==='°F'?(temp-32)/1.8:temp;
   const rate=({blizzard:.35,snowy:.16,'snowy-rainy':.05})[kind]||0;
-  const key='skyview:surface:1:'+card.cfg.entity;
+  const place=card.cfg.entity==='weather.local'&&card.tvScale?
+    ':'+Math.round(card.ha.config.latitude*10)+':'+Math.round(card.ha.config.longitude*10):'';
+  const key='skyview:surface:1:'+card.cfg.entity+place;
   if(card.isPreview||card.cfg.preview_effects){
     card.surfaceKey=null;
     card.surface=surfaceAt(null,now,winter,celsius,rate);
@@ -444,6 +446,19 @@ function drawSurface(c,w,h,card){
     c.globalAlpha=clamp(ice*4);c.drawImage(frozen,0,0,620,365);c.restore();
   }
   c.restore();
+}
+function snowMatte(surface){
+  return Math.max(.74*surface.snow,surface.snowfall>=.16?.82:surface.snowfall>0?.36:0);
+}
+function powderOnIce(c,w,h,surface){
+  const opacity=snowMatte(surface);
+  if(!surface.ice||!opacity)return;
+  c.save();c.scale(w/620,h/365);
+  c.beginPath();lakeOutline(c);c.clip();
+  c.beginPath();c.rect(0,0,620,365);openChannel(c,surface.ice);c.clip('evenodd');
+  const g=c.createLinearGradient(0,298,0,365);
+  g.addColorStop(0,'#b4c6da');g.addColorStop(1,'#e2ecf6');
+  c.globalAlpha=opacity;c.fillStyle=g;c.fillRect(0,298,620,68);c.restore();
 }
 function lakeOutline(c){
   c.moveTo(142,305);c.lineTo(375,300);c.lineTo(404,306);
@@ -552,7 +567,7 @@ function treeBend(group,motion){
 function prepareFir(land,w,h,card){
   const img=loadPlate(card,'fir');
   if(!img.naturalWidth)return null;
-  const src=land.canvas,sx=src.width/620,sy=src.height/365;
+  const src=land.canvas,offset=src.cropTop||0,sx=src.width/620,sy=(src.height+offset)/365;
   land.save();land.scale(w/620,h/365);
   const patch=card.buffers.slope??=document.createElement('canvas');
   patch.width=Math.ceil(82*sx);patch.height=Math.ceil(184*sy);
@@ -561,8 +576,8 @@ function prepareFir(land,w,h,card){
   // Mirror at the exact join, keeping ridge positions at native height.
   // Stretch only the forest below the skyline down to the bank.
   b.save();b.translate(82,0);b.scale(-1,1);
-  b.drawImage(src,82*sx,150*sy,82*sx,66*sy,0,0,82,66);
-  b.drawImage(src,82*sx,216*sy,82*sx,73*sy,0,66,82,105);
+  b.drawImage(src,82*sx,150*sy-offset,82*sx,66*sy,0,0,82,66);
+  b.drawImage(src,82*sx,216*sy-offset,82*sx,73*sy,0,66,82,105);
   b.restore();
   // Blend both the treeline and the ground into the original plate.
   b.globalCompositeOperation='destination-in';
@@ -774,7 +789,7 @@ const options={
   meteor:'Падающие звёзды',glass:'Капли на стекле',decor:'Ёлка и гирлянда'
 };
 const intervals={wildlife:97,aircraft:113,birds:47,comet:163,meteor:30,fish:39,
-  avalanche:193,aurora:151,walker:134,dog:73,satellite:91,swans:145};
+  avalanche:193,aurora:151,walker:134,dog:73,satellite:91,swans:285};
 function enabled(card,key){
   return card.cfg.effects!==false&&card.cfg['show_'+key]!==false;
 }
@@ -974,9 +989,9 @@ function cabinState(card){
 function darkWindows(c,w,h,day,ice){
   // Cool the amber highlights in the cached landscape, retaining the actual
   // muntins, glass detail and slight seasonal shifts in the window outlines.
-  const sx=c.canvas.width/1672,sy=c.canvas.height/941;
+  const offset=c.canvas.cropTop||0,sx=c.canvas.width/1672,sy=(c.canvas.height+offset)/941;
   const left=Math.floor(1310*sx),top=Math.floor(655*sy);
-  const patch=c.getImageData(left,top,Math.ceil(151*sx),Math.ceil(52*sy));
+  const patch=c.getImageData(left,top-offset,Math.ceil(151*sx),Math.ceil(52*sy));
   const pixels=patch.data;
   for(let j=0;j<patch.height;j++)for(let i=0;i<patch.width;i++){
     const x=(left+i+.5)/sx,y=(top+j+.5)/sy;
@@ -989,7 +1004,7 @@ function darkWindows(c,w,h,day,ice){
     pixels[n+1]+=weight*(lum*.96-g);
     pixels[n+2]+=weight*(lum*1.17-b);
   }
-  c.putImageData(patch,left,top);
+  c.putImageData(patch,left,top-offset);
   c.save();c.scale(w/1672,h/941);
   // Suppress the amber reflection baked into the original water texture.
   c.scale(1672/620,941/365);clipLake(c,ice);c.scale(620/1672,365/941);
@@ -1201,16 +1216,21 @@ const gooseFrames=[
   [4,580,640,185,350,687],[651,595,597,261,965,687],
   [89,917,507,337,333,1009],[709,923,509,311,951,1014]
 ];
-// Interpolate adjacent registered poses. The last beat settles into a
-// glide on the same exposure, including the first frame of the next beat.
+// Start and end each stroke at the glide pose.
 const flightCycle=[2,3,4,5,4,3,2,1,0,1];
 const flock=[
   [0,0,1,1.55,0],[32,-14,.86,1.77,.61],[40,16,.96,1.63,.27],
   [67,-27,.74,1.81,.74],[82,32,.89,1.68,.45]
 ];
-// Blend on a small transparent surface. Straight source-over blending would
-// dim the body halfway through every wing stroke.
-function birdPose(c,card,img,k,frames,cycle,pos,width){
+// Two wing silhouettes cannot be cross-faded without a translucent second
+// pair. Sample one exposure, keeping the breast at the continuous flight origin.
+function flightPose(c,img,k,frames,cycle,pos,width){
+  const [sx,sy,sw,sh,bx,by]=frames[cycle[Math.round(pos)%cycle.length]];
+  const scale=width/sw;
+  c.drawImage(img,sx*k,sy*k,sw*k,sh*k,(sx-bx)*scale,(sy-by)*scale,width,sh*scale);
+}
+// Swimming swans still interpolate their neck positions while dipping.
+function swanPoseImage(c,card,img,k,frames,cycle,pos,width){
   const n=Math.floor(pos),f=pos-n,blend=f*f*(3-2*f);
   const buffer=card.buffers.birdPose??=document.createElement('canvas');
   if(buffer.width!==128){buffer.width=128;buffer.height=192}
@@ -1245,8 +1265,7 @@ function birds(c,t,preview,card){
       +.22*(1-Math.cos(tau*beat));
     c.save();c.translate(x,y);
     c.rotate(.055+.07*Math.cos(x*.012)+.03*Math.sin(age+phase*6));
-    c.globalAlpha=.54+.44*size;
-    birdPose(c,card,atlas,k,gooseFrames,flightCycle,(beat%1)*flightCycle.length,size*(22+2*Math.sin(x*.006)));
+    flightPose(c,atlas,k,gooseFrames,flightCycle,(beat%1)*flightCycle.length,size*(22+2*Math.sin(x*.006)));
     c.restore();
   }
 }
@@ -1295,7 +1314,8 @@ function lakeBuffer(card,land,width){
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.save();ctx.scale(width/480,height/65);ctx.translate(-140,-300);
   clipLake(ctx,card.surface.ice);
-  ctx.drawImage(land,0,0,620,365);ctx.restore();
+  const offset=land.cropTop||0,top=365*offset/(land.height+offset);
+  ctx.drawImage(land,0,top,620,365-top);ctx.restore();
   const base=ctx.getImageData(0,0,width,height).data;
   // Soften the transition to sheltered water close to the shore. Only
   // fade inside the mask, never extend the water onto land.
@@ -1311,12 +1331,66 @@ function lakeBuffer(card,land,width){
   }
   return {canvas,ctx,base,frame,width,height,edge};
 }
+// Fine wind ripples need much more vertical detail than the displacement
+// grid. Project the wave spectrum into a small seamless strip just once.
+// Two moving samples break up the ridges without a full-resolution readback.
+function rippleStrip(card){
+  if(card.buffers.ridges)return card.buffers.ridges;
+  const strip=card.buffers.ridges=document.createElement('canvas');
+  const width=strip.width=512,height=strip.height=144;
+  const ctx=strip.getContext('2d'),image=ctx.createImageData(width,height);
+  const tile=waveSpectrum(),data=image.data;
+  for(let j=0;j<height;j++){
+    const depth=j/height,y=380*Math.log(.5+depth);
+    for(let i=0;i<width;i++){
+      const bend=waveAt(tile,i*.5,y*.16);
+      const slope=waveAt(tile,i,y+1.55*bend)+.41*waveAt(tile,i*2,y*1.44+19);
+      const p=4*(j*width+i),lit=slope>0;
+      data[p]=lit?168:5;data[p+1]=lit?206:19;data[p+2]=lit?230:34;
+      data[p+3]=Math.min(1,depth*13)*(lit?48:72)*Math.max(0,Math.abs(slope)-.38)**2;
+    }
+  }
+  ctx.putImageData(image,0,0);
+  return strip;
+}
+function fineRipples(c,card,water){
+  const strip=rippleStrip(card),power=water.power;
+  const travel=card.waveTravel+(card.t-water.time)*water.velocity;
+  for(let i=0;i<2;i++){
+    const span=(i?186:240)*(1+.29*power);
+    const shift=wrap(travel*(i?.46:.81),span);
+    const lift=(i?1.4:2.1)*Math.sin(card.t*(i?.74:.53));
+    c.globalAlpha=card.light.ambient*Math.sqrt(power)*(i?.51:.76);
+    for(let x=140+shift-span;x<620;x+=span){
+      c.drawImage(strip,x,297+lift,span+.15,71);
+    }
+  }
+}
 function ripples(c,w,h,card,land){
   const {wind,gust,unavailable}=card.model;
   if(unavailable||(!wind&&!gust)||card.surface.ice>=1||!card.pic.naturalWidth)return 0;
-  const width=card.cfg.eco?416:Math.min(896,Math.max(384,Math.round(c.getTransform().a*w*480/620)));
+  const width=card.waveWidth??(card.cfg.eco?416:Math.min(896,Math.max(384,Math.round(c.getTransform().a*w*480/620))));
   if(card.layers.water?.width!==width)card.layers.water=lakeBuffer(card,land,width);
-  const {canvas,ctx,base,frame,height,edge}=card.layers.water;
+  const water=card.layers.water;
+  // Reuse only the lake texture between simulation steps. The camera, birds
+  // and foreground still advance at the display cadence.
+  if(!card.waveHz||water.next==null||card.t>=water.next-.001||card.t<water.time||
+     water.wind!==wind||water.gust!==gust){
+    water.opacity=updateWaves(card,water,w);
+    water.time=card.t;water.wind=wind;water.gust=gust;
+    if(card.waveHz)water.next=card.t+1/card.waveHz;
+  }
+  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
+  // Keep the original high-frequency shoreline and cabin reflections visible.
+  c.globalAlpha=.32+.24*water.power;
+  c.drawImage(water.canvas,140,300,480,65);
+  fineRipples(c,card,water);
+  c.restore();
+  return water.opacity*.74;
+}
+function updateWaves(card,water,w){
+  const {wind,gust}=card.model;
+  const {width,ctx,base,frame,height,edge}=water;
   const tile=waveSpectrum(),out=frame.data,t=card.t;
   const speed=Math.min(24,Math.abs(wind)),dir=Math.sign(wind)||1;
   const pulse=(.5+.5*Math.sin(t*1.18+.48*Math.sin(t*1.9)))**3;
@@ -1325,7 +1399,9 @@ function ripples(c,w,h,card,land){
   // Integrate travel so weather updates do not jump to a different phase.
   const dt=Math.max(0,Math.min(.15,t-(card.waveTime??t)));
   card.waveTime=t;
-  const travel=card.waveTravel=(card.waveTravel??0)+dir*dt*(3+1.6*speed);
+  water.power=power;
+  water.velocity=dir*(3+1.6*speed);
+  const travel=card.waveTravel=(card.waveTravel??0)+dt*water.velocity;
   const {ambient,direct,moonlight,sun,moon,warm}=card.light;
   const solar=direct>.48*moonlight,shine=solar?direct:.48*moonlight;
   const center=(solar?sun:moon).x/w*620-140;
@@ -1370,8 +1446,6 @@ function ripples(c,w,h,card,land){
     }
   }
   ctx.putImageData(frame,0,0);
-  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
-  c.drawImage(canvas,140,300,480,65);c.restore();
   return opacity;
 }
 function splash(c,t,preview,summer,card){
@@ -1438,16 +1512,16 @@ function boatPose(t,preview,card){
   // Separate scenes share the same distant turn. Short gaps between
   // swims only allow a distant excursion, never a sped-up crossing.
   const trip=card&&swimWindow(card,t);
-  let period=preview?60:120,elapsed=preview?t-9:t,reach=1;
+  let period=preview?120:210,elapsed=preview?t-9:t,reach=1;
   if(trip){
     const gap=trip.period-trip.duration;
     const laps=Math.max(1,Math.round(gap/period));
     period=gap/laps;
     elapsed=trip.age-trip.duration-period/2;
-    reach=Math.min(1,period/(preview?60:90));
+    reach=Math.min(1,period/(preview?120:180));
   }
   const phase=tau*elapsed/period;
-  const a=phase-.055*Math.sin(2*phase);
+  const a=phase+.035*Math.sin(2*phase);
   const s=Math.sin(a),z=Math.cos(a),depth=(1+z)/2;
   const edge=trip?clamp(Math.min(trip.period-trip.age,trip.age-trip.duration)/5):1;
   const scale=(.21+.94*depth)*reach*edge*edge*(3-2*edge);
@@ -1457,25 +1531,72 @@ function boatPose(t,preview,card){
   return {x:306+10*depth*reach+radius*s,y:301+17*depth*reach,scale,
     forward:dx/length,toward:dy/length};
 }
+const strokeTime=3.6;
+function bladeTip(b,side,phase){
+  const swing=-Math.sin(phase),sweep=13*swing;
+  return [(-4+sweep)*b.forward-side*19*b.toward,
+    .6+2.6*Math.cos(phase)+2.4*side*b.forward+.18*sweep*b.toward,
+    4*(swing*b.forward-side*b.toward)];
+}
+function boatWater(c,t,preview,card,boat){
+  c.save();clipLake(c,0);
+  // Follow the stern through the turn. Project the opening wake across
+  // the hull's heading, compressing its depth in the camera plane.
+  const trail=[];
+  for(let i=0;i<=12;i++){
+    const u=i/12,b=i?boatPose(t-u*9,preview,card):boat;
+    if(b.scale<.02)break;
+    trail.push(b);
+  }
+  for(const side of [-1,1]){
+    for(let ridge=0;ridge<2;ridge++){
+      c.save();c.globalAlpha*=(ridge?.45:.85)*Math.min(1,boat.scale*1.6);
+      c.beginPath();
+      for(let i=0;i<trail.length;i++){
+        const b=trail[i],u=i/12;
+        const beam=side*(5+14*u+ridge*3+.6*Math.sin(12*u-t*2));
+        const aft=23+ridge*4+u*7;
+        const x=b.x-(aft*b.forward+beam*b.toward)*b.scale;
+        const y=b.y+1+b.scale*(beam*b.forward*.28-aft*b.toward*.24);
+        if(!i)c.moveTo(x,y);else c.lineTo(x,y);
+      }
+      const last=trail.at(-1);
+      const gradient=c.createLinearGradient(boat.x-22*boat.forward*boat.scale,boat.y-5*boat.toward*boat.scale,
+        last.x-30*last.forward*last.scale,last.y-7*last.toward*last.scale);
+      gradient.addColorStop(0,'#e1f6ff');gradient.addColorStop(.52,'#bddcecbb');gradient.addColorStop(1,'#a1cbdf00');
+      c.lineWidth=1.05*boat.scale;c.strokeStyle=gradient;c.stroke();
+      c.translate(0,.68*boat.scale);c.strokeStyle='#071e3855';c.stroke();c.restore();
+    }
+  }
+  // Sample the blade at entry and exit, leaving rings at the actual contact
+  // point while the boat moves on. Droplets follow short ballistic arcs.
+  for(const offset of [-.64,.64]){
+    const age=wrap(t-offset,strokeTime),b=boatPose(t-age,preview,card);
+    if(b.scale<.02)continue;
+    for(const side of [-1,1]){
+      const [x,y,tip]=bladeTip(b,side,offset*tau/strokeTime);
+      c.save();c.translate(b.x,b.y);c.scale(b.scale,b.scale);
+      c.translate(x+tip,y+1+.23*Math.sin((t-age)*1.65));
+      waveRing(c,0,0,1.3+6*Math.sqrt(age),.86*(1-age/strokeTime)**2,.18);
+      if(age<.6){
+        for(let i=0;i<8;i++){
+          const f=age/(.29+.04*i);
+          if(f>=1)continue;
+          const dx=Math.cos(i*2.4)*5-2*b.forward-side*b.toward;
+          const dy=(2+i%4)*4*f*(1-f);
+          disc(c,dx*f,-dy+.45*Math.sin(i),.45+.19*(i%3),'rgba(222,246,255,'+(.87*(1-f))+')');
+        }
+      }
+      c.restore();
+    }
+  }
+  c.restore();
+}
 function rowboat(c,t,preview,atlas,aspect,card){
   if(!atlas.naturalWidth)return;
   const {x,y,scale,forward,toward}=boatPose(t,preview,card);
   if(scale<.003)return;
-  // A pair of small eddies left behind by the oars instead of a motor wake.
-  const strokeTime=3.6;
-  if(card){
-    c.save();clipLake(c,false);
-    for(let i=0;i<2;i++){
-      const age=wrap(t,strokeTime)+i*strokeTime;
-      const b=boatPose(t-age,preview,card);
-      if(b.scale<.003)continue;
-      for(const side of [-1,1]){
-        waveRing(c,b.x-side*17*b.toward*b.scale,b.y+side*2.7*b.forward*b.scale,
-          (1+age*1.45)*b.scale,.32*(1-age/(2*strokeTime))**2*card.light.ambient,.19);
-      }
-    }
-    c.restore();
-  }
+  if(card&&scale>.02)boatWater(c,t,preview,card,{x,y,scale,forward,toward});
   c.save();c.translate(x,y+scale*.23*Math.sin(t*1.65));c.scale(scale,scale);
   // Select photographed headings by the tangent of the course. Keep the
   // broadside, three-quarter and end views anchored to one waterline.
@@ -1486,13 +1607,11 @@ function rowboat(c,t,preview,atlas,aspect,card){
   const phase=t*tau/strokeTime,k=atlas.naturalWidth/1254;
   const direction=forward<0?-1:1;
   const oar=side=>{
-    const sweep=13*Math.sin(phase);
-    const blade=(-4+sweep)*forward-side*19*toward;
-    const y=.6+2.6*Math.cos(phase)+2.4*side*forward+.18*sweep*toward;
+    const [blade,y,tip]=bladeTip({forward,toward},side,phase);
     const grip=-3.6*forward-side*1.1*toward;
     stroke(c,'#573620',1.25,grip,-7.7,blade,y);
     stroke(c,'#c89b63',.55,grip,-8,blade,y-.35);
-    stroke(c,'#90603c',2.2,blade,y,blade+4*(Math.sin(phase)*forward-side*toward),y+1);
+    stroke(c,'#90603c',2.2,blade,y,blade+tip,y+1);
   };
   for(const reflected of [true,false]){
     c.save();
@@ -2018,27 +2137,96 @@ function avalanche(c,w,h,card){
   if(isPreview&&!card.showAvalanche)return;
   const elapsed=isPreview?t:t-42;
   if(elapsed<0)return;
-  const age=wrap(elapsed,isPreview?11:eventInterval(card,'avalanche'));
-  if(age>=9)return;
+  const age=wrap(elapsed,isPreview?14:eventInterval(card,'avalanche'));
+  if(age>=11)return;
   const image=loadPlate(card,'powder');
   if(!image.naturalWidth)return;
   const cell=image.naturalWidth/2;
+  // Snow chute on the winter plate. Distances are projected into scene units.
+  const path=[[586,150],[581,162],[573,174],[557,182],[541,190],[525,199],[507,207]];
+  const position=q=>{
+    const f=clamp(q)*6,j=Math.min(5,Math.floor(f)),a=path[j],b=path[j+1];
+    return [a[0]+(b[0]-a[0])*(f-j),a[1]+(b[1]-a[1])*(f-j)];
+  };
+  const flow=t=>{
+    const u=clamp(t/5.6);
+    return u*u*(3-2*u);
+  };
+  const light=card.light.ambient*(1-.28*card.model.cover);
   c.save();c.scale(w/620,h/365);
-  for(let i=0;i<38;i++){
-    const [u,v,z]=card.points[i+40];
-    const birth=i*.126,life=age-birth;
-    if(life<0||life>4.2)continue;
-    const progress=clamp((birth+Math.min(life,1.8)*.62)/5.5);
-    const fall=progress*progress*(2-progress);
-    const spread=2+fall*16;
-    const x=576-89*fall+Math.sin(fall*5)*3+(u-.5)*spread+life*wind*.19;
-    const y=155+63*fall+(v-.5)*spread*.48-life*1.25;
-    const size=(6+fall*21+life*2.7)*(.76+.46*z);
-    c.globalAlpha=.72*clamp(life*3)*clamp((4.2-life)/2.5)*card.light.day;
+  // A low, dense leading edge. Packets separate laterally on the apron.
+  for(let i=0;i<34;i++){
+    const [u,v,z]=card.points[40+i],life=age-i*.063;
+    if(life<=0)continue;
+    const q=flow(life*(.92+.12*v)),[x,y]=position(q);
+    const spread=1+q*q*10;
+    const size=(2.8+q*7)*(.68+.6*z);
+    c.globalAlpha=light*clamp(life*2)*clamp((9.6-age)/3);
+    const dx=(u-.5)*spread,dy=(v-.5)*spread*.45;
+    oval(c,x+dx,y+dy+.8,size*.52,size*.14,'#27375230');
     c.drawImage(image,(i%2)*cell,(i>>1&1)*cell,cell,cell,
-      x-size*.53,y-size*.43,size*1.06,size*.86);
+      x+dx-size*.63,y+dy-size*.55,size*1.25,size*.77);
+  }
+  // Lofted powder detaches from the front and decelerates in the wind.
+  for(let i=0;i<46;i++){
+    const [u,v,z]=card.points[i+26];
+    const birth=.45+i*.126,life=age-birth;
+    if(life<=0||life>=4.6)continue;
+    const q=flow(birth),[x,y]=position(q);
+    const expansion=1-Math.exp(-life*1.3);
+    const size=(3+q*10+expansion*8)*(.72+.47*z);
+    const drift=Math.max(-8,Math.min(8,wind))*.24*life;
+    const cx=x+drift+(u-.5)*size*.9-expansion*(2+5*q);
+    const cy=y-expansion*(1+v*5)*(.35+q)-life*.5;
+    c.globalAlpha=light*(.17+.28*q)*clamp(life*3)*(1-life/4.6)**1.5;
+    c.drawImage(image,(i%2)*cell,(i>>1&1)*cell,cell,cell,
+      cx-size*.56,cy-size*.5,size*1.12,size*.86);
   }
   c.restore();
+}
+
+// The seasonal plates include mist in different gullies. Estimate its excess
+// luminance once per plate, then attenuate just that layer in clear air.
+function valleyVisibility(c,w,h,card){
+  const {kind,a,cover,elev,unavailable}=card.model;
+  if(unavailable||kind==='fog'||card.season==='spring'||!fairWeather(kind))return;
+  const humidity=a.humidity==null?65:Number(a.humidity);
+  const clear=card.cfg.show_fog===false?1:clamp((94-humidity)/19)*clamp((.88-cover)/.48)*clamp((elev+3)/13);
+  if(!clear)return;
+  const mask=card.buffers.valley??=document.createElement('canvas');
+  if(mask.plate!==card.pic){
+    mask.width=960;mask.height=108;
+    const ctx=mask.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(card.pic,0,card.pic.terrainStrip?-130:-310,960,card.pic.terrainStrip?360:540);
+    const pixels=ctx.getImageData(0,0,960,108),data=pixels.data;
+    const winter=card.season==='winter',summer=card.season==='summer';
+    // Centre, horizontal/vertical extent, inclination, clear forest red level.
+    const areas=winter?[[412,82,125,14,.21,131],[502,80,85,13,-.17,134]]:
+      [[191,15,104,14,.18,66],[461,54,93,15,-.15,112],[600,29,75,10,-.36,88],
+       ...(summer?[[758,28,61,21,-.19,53],[385,75,80,16,.21,81],[515,72,70,15,-.22,83]]:
+          [[313,64,76,15,.14,81],[525,68,69,12,-.14,84]])];
+    const opacity=new Uint8ClampedArray(960*108);
+    for(const [x,y,rx,ry,slope,base] of areas){
+      for(let i=x-rx;i<=x+rx;i++){
+        const mid=y+(i-x)*slope;
+        for(let j=Math.max(0,Math.floor(mid-ry));j<Math.min(108,mid+ry);j++){
+          const r=((i-x)/rx)**2+((j-mid)/ry)**2;
+          const k=j*960+i,p=k*4;
+          const weight=clamp((1-r)*1.45)*clamp(j/7)*clamp((108-j)/7);
+          const haze=clamp((data[p]-base)/Math.max(1,data[p]-18))*clamp((data[p+2]-data[p]+5)/18);
+          opacity[k]=Math.max(opacity[k],weight*haze*191);
+        }
+      }
+    }
+    // Retain fine changes in the tree canopy as the pale veil recedes.
+    for(let i=0;i<opacity.length;i++){
+      const detail=i%960>0&&i%960<959?Math.max(-15,Math.min(15,data[4*i+1]-data[4*i+5])):0;
+      data[4*i]=18+detail;data[4*i+1]=44+detail;data[4*i+2]=68+detail;data[4*i+3]=opacity[i];
+    }
+    ctx.putImageData(pixels,0,0);mask.plate=card.pic;
+  }
+  c.save();c.globalAlpha=clear*(card.season==='winter'?.77:1);
+  c.drawImage(mask,0,h*310/540,w,h*108/540);c.restore();
 }
 
 function milkyWay(c,w,h,card){
@@ -2121,7 +2309,7 @@ function winterBirds(c,card){
     const beat=Math.min(4,wrap(age*(tit?3.7:1.9)+i*.31,5.25));
     const x=age*42-23-i*39,y=(tit?198:116)+i*9+7*Math.sin(age*(tit?1.55:.84)+i*4);
     c.save();c.translate(x,y);
-    birdPose(c,card,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
+    flightPose(c,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
     c.restore();
   }
 }
@@ -2148,8 +2336,8 @@ function swimWindow(card,t){
   if(unavailable||!enabled(card,'swans')||card.feature==='boat'||
     (season!=='summer'&&season!=='spring')||elev<=0||!fairWeather(kind)||
     card.surface.ice||Math.abs(wind)>=5)return null;
-  const period=card.isPreview?(card.feature==='swans'?40:100):eventInterval(card,'swans');
-  const duration=card.isPreview?39:Math.min(55,period*.6);
+  const period=card.isPreview?(card.feature==='swans'?85:210):eventInterval(card,'swans');
+  const duration=card.isPreview?84:Math.min(100,period*.6);
   return {period,duration,age:wrap(t-(card.isPreview?0:21),period)};
 }
 function swanProgress(card){
@@ -2159,7 +2347,7 @@ function swanProgress(card){
 function swanPose(f,i){
   const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
   const u=clamp((f-i*.018)/.928);
-  const approach=smooth(u/.28),away=smooth((u-.48)/.52);
+  const approach=smooth(u/.36),away=smooth((u-.46)/.54);
   const size=approach*(1-away);
   return {size,x:198+145*u-9.5*i*(1-away),
     y:299+8*(1-away)+size*(7+i*1.6)+.36*size*Math.sin(u*48+i)};
@@ -2168,6 +2356,9 @@ const swanFrames=[0,1,2,3].map(i=>[i*313.5,672,310,246,i*313.5+155,902]);
 function swanFamily(c,card,f){
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
+  const sprite=card.buffers.swanSprite??=document.createElement('canvas');
+  if(sprite.width!==144){sprite.width=144;sprite.height=96}
+  const a=sprite.getContext('2d');
   for(let i=0;i<5;i++){
     const {size,x,y}=swanPose(f,i);
     if(size<.012)continue;
@@ -2179,14 +2370,21 @@ function swanFamily(c,card,f){
     const age=wrap(card.t-7.5-i*1.72,15.7);
     const dip=baby?0:clamp(Math.min(age,4.6-age)/1.75)*clamp((size-.54)*4);
     if(dip>.65)waveRing(c,6,0,2+3*wrap(age,1),.45*(1-wrap(age,1)),.2);
-    c.beginPath();c.rect(-12,-16,24,16.3);c.clip();
+    // Pose once, then reflect the visible pixels at the same waterline.
+    a.setTransform(6,0,0,6,72,96);a.clearRect(-12,-16,24,16);
     const pitch=clamp((dip-.72)/.28);
-    c.rotate(.52*pitch);c.translate(0,.82*pitch);
-    if(baby){
-      c.drawImage(img,i*313.5*k,965*k,310*k,220*k,-w/2,-h+.5,w,h);
-    }else{
-      birdPose(c,card,img,k,swanFrames,[0,3,1,2],Math.min(3,dip*3/.72),w);
+    a.rotate(.52*pitch);a.translate(0,.82*pitch);
+    if(baby)a.drawImage(img,i*313.5*k,965*k,310*k,220*k,-w/2,-h+.5,w,h);
+    else swanPoseImage(a,card,img,k,swanFrames,[0,3,1,2],Math.min(3,dip*3/.72),w);
+    c.save();c.scale(1,-.72);
+    const breeze=Math.min(1,Math.abs(card.model.wind)/5);
+    for(let j=0;j<(baby?5:13);j++){
+      const drift=(.1+breeze*.44+j*.03)*Math.sin(j*2.3+card.t*2.7+i);
+      c.globalAlpha=card.light.ambient*(.68-.2*breeze)*(1-j/17);
+      c.drawImage(sprite,0,90-j*6,144,6,-12+drift,-1-j,24,1.06);
     }
+    c.restore();
+    c.drawImage(sprite,-12,-16,24,16);
     c.restore();
   }
 }
@@ -2230,8 +2428,8 @@ function nature(c,w,h,card){
   const {t,season,model:{wind,elev,a,kind,period},surface:{temperature,snow,ice},feature}=card;
   const winter=season==='winter',summer=season==='summer',fair=fairWeather(kind);
   c.save();c.scale(w/620,h/365);
-  if(card.auroraStrength&&enabled(card,'reflection')){
-    c.save();clipLake(c,0);c.globalCompositeOperation='screen';
+  if(ice<1&&card.auroraStrength&&enabled(card,'reflection')){
+    c.save();clipLake(c,ice);c.globalCompositeOperation='screen';
     c.globalAlpha=card.auroraStrength*(ice?.24:.48);
     c.translate(-42+18*Math.sin(t*.18),382);c.scale(1,-1);c.drawImage(card.auroraCanvas,0,0,704,104);c.restore();
   }
@@ -2434,7 +2632,7 @@ const sceneList=[
   ['Вертолёт над долиной','autumn','morning','clear',8,3],
   ['Серые вороны','winter','day','clear',5,1,2,null,null,'crows'],
   ['Большие синицы','winter','morning','clear',5,1,2,null,null,'tits'],
-  ['Лебеди с птенцами','spring','day','clear',9,2,2,null,null,'swans'],
+  ['Лебеди с птенцами','spring','day','clear',29,2,2,null,null,'swans'],
   ['Светлячки','summer','night','clear',4,3,1,null,null,'fireflies'],
   ['Дымка над водой','summer','dawn','clear',2,3,1,null,null,'mist'],
   ['Радуга после дождя','spring','morning','partlycloudy',2,3,2,null,null,'rainbow'],
@@ -2486,7 +2684,7 @@ dialog #windValue{min-width:68px;text-align:right;font-variant-numeric:tabular-n
 @media(max-height:620px){dialog #preview skyview-weather-card{--preview-min:200px}}
 @media(max-width:390px){dialog .controls{padding:8px;gap:6px}dialog .pair{gap:6px}dialog header{padding:2px 10px 2px 15px}dialog select{margin-top:2px}dialog select,dialog button{font-size:13px;padding:0 5px}dialog .row{gap:5px}}
 `;
-function openDemo(host){
+function openDemo(host,fullscreen=false){
   if(host.el('dialog'))return;
   const dialog=document.createElement('dialog');
   dialog.setAttribute('aria-label','Демонстрация погоды');
@@ -2523,11 +2721,13 @@ function openDemo(host){
     if(!['sunny','clear-night','exceptional'].includes(key))weather.add(new Option(label,key));
   }
   names.forEach((name,i)=>phase.add(new Option(name,i)));
-  const preview=document.createElement(tag);
+  const preview=fullscreen?host:document.createElement(tag);
   preview.isPreview=true;
+  if(!fullscreen){
   preview.el('#weather').tabIndex=-1;
   preview.setConfig({entity:'weather.preview',name:'Демо',preview_effects:true});
   el('preview').append(preview);
+  }else el('back').textContent='На весь экран';
   let index=0,interval,manualWind;
   function show(start,position){
     const [,elevation,azimuth]=position??times[time.value],night=elevation<0;
@@ -2543,6 +2743,10 @@ function openDemo(host){
     const temperature=({snowy:-5,blizzard:-13,'snowy-rainy':1,hail:6})[state]??
       ({spring:14,summer:25,autumn:10,winter:preview.winterTemp??-6}[season.value]-cooling);
     if(start!=null)preview.t=start;
+    if(fullscreen){
+      preview.cfg.entity='weather.preview';
+      preview.cfg.name='Демо';
+    }
     preview.hass={config:host.ha.config,states:{
       'weather.preview':{state,attributes:{temperature,temperature_unit:'°C',humidity:Math.round(52+cloud_coverage*.42),wind_speed,wind_speed_unit:'m/s',cloud_coverage}},
       'sun.sun':{attributes:{elevation,azimuth,rising:position?minutes<720:azimuth<180}},
@@ -2559,6 +2763,7 @@ function openDemo(host){
     preview.previewFlight=({'Пролёт самолёта':'jet','Вертолёт над долиной':'helicopter'})[sceneList[index][0]];
     preview.showAurora=sceneList[index][0]==='Северное сияние';
     preview.showAvalanche=sceneList[index][0]==='Лавина в горах';
+    if(fullscreen)dialog.classList.toggle('left',preview.showAvalanche);
     preview.previewHoliday=preview.feature==='fireworks'||sceneList[index][0]==='Новый год';
     const [,s,t,k,start,p,wind,animal]=sceneList[index];
     preview.previewAnimal=animal;
@@ -2618,6 +2823,7 @@ function openDemo(host){
     }
   }
   function resetFeature(){
+    if(fullscreen)dialog.classList.remove('left');
     preview.feature=null;preview.previewFlight=null;preview.previewVisit=false;
     preview.showAurora=false;preview.showAvalanche=false;preview.previewHoliday=false;
     preview.previewAnimal=null;preview.tracks=[];preview.winterTemp=undefined;
@@ -2659,6 +2865,27 @@ function openDemo(host){
     autoplay(false);
     if(dialog.open)dialog.close();
     dialog.remove();host.closeDemo=null;host.run();
+  }
+  if(fullscreen){
+    host.disposeControls=close;
+    dialog.oncancel=e=>{e.preventDefault();dialog.close()};
+    el('close').onclick=el('back').onclick=()=>dialog.close();
+    host.shadowRoot.append(dialog);
+    dialog.showModal();
+    const m=host.model;
+    season.value=host.season;
+    time.value=m.elev<0?'night':'day';
+    weather.value=['sunny','clear-night'].includes(m.kind)?'clear':m.kind;
+    phase.value=String(Math.round(m.p*8)%8);
+    manualWind=Math.abs(m.wind);
+    el('breeze').value=String(manualWind);
+    el('windValue').textContent=fmt(manualWind)+' м/с';
+    index=sceneList.findIndex(row=>host.feature?row[9]===host.feature:
+      host.showAurora?row[0]==='Северное сияние':row[1]===season.value&&row[2]===time.value&&row[3]===weather.value&&!row[9]&&row[7]==null);
+    preset.value=index<0?'manual':String(index);
+    if(index<0)index=0;
+    preset.focus();
+    return;
   }
   host.closeDemo=close;
   dialog.oncancel=e=>{e.preventDefault();close()};
@@ -2970,7 +3197,9 @@ class Skyview extends HTMLElement {
     let fir=null;
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
+      if(!this.gpu)powderOnIce(land,w,h,this.surface);
       fir=prepareFir(land,w,h,this);
+      valleyVisibility(land,w,h,this);
       woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);

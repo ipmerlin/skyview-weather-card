@@ -294,7 +294,9 @@ class Skyview extends HTMLElement {
     let fir=null;
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
+      if(!this.gpu)powderOnIce(land,w,h,this.surface);
       fir=prepareFir(land,w,h,this);
+      valleyVisibility(land,w,h,this);
       woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);

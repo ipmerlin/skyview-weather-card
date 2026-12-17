@@ -15,7 +15,7 @@ const options={
   meteor:'Падающие звёзды',glass:'Капли на стекле',decor:'Ёлка и гирлянда'
 };
 const intervals={wildlife:97,aircraft:113,birds:47,comet:163,meteor:30,fish:39,
-  avalanche:193,aurora:151,walker:134,dog:73,satellite:91,swans:145};
+  avalanche:193,aurora:151,walker:134,dog:73,satellite:91,swans:285};
 function enabled(card,key){
   return card.cfg.effects!==false&&card.cfg['show_'+key]!==false;
 }

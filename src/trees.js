@@ -82,7 +82,7 @@ function treeBend(group,motion){
 function prepareFir(land,w,h,card){
   const img=loadPlate(card,'fir');
   if(!img.naturalWidth)return null;
-  const src=land.canvas,sx=src.width/620,sy=src.height/365;
+  const src=land.canvas,offset=src.cropTop||0,sx=src.width/620,sy=(src.height+offset)/365;
   land.save();land.scale(w/620,h/365);
   const patch=card.buffers.slope??=document.createElement('canvas');
   patch.width=Math.ceil(82*sx);patch.height=Math.ceil(184*sy);
@@ -91,8 +91,8 @@ function prepareFir(land,w,h,card){
   // Mirror at the exact join, keeping ridge positions at native height.
   // Stretch only the forest below the skyline down to the bank.
   b.save();b.translate(82,0);b.scale(-1,1);
-  b.drawImage(src,82*sx,150*sy,82*sx,66*sy,0,0,82,66);
-  b.drawImage(src,82*sx,216*sy,82*sx,73*sy,0,66,82,105);
+  b.drawImage(src,82*sx,150*sy-offset,82*sx,66*sy,0,0,82,66);
+  b.drawImage(src,82*sx,216*sy-offset,82*sx,73*sy,0,66,82,105);
   b.restore();
   // Blend both the treeline and the ground into the original plate.
   b.globalCompositeOperation='destination-in';

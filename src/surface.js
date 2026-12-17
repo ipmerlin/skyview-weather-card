@@ -28,7 +28,9 @@ function updateSurface(card,now){
   const temp=unavailable||a.temperature==null?NaN:Number(a.temperature);
   const celsius=a.temperature_unit==='°F'?(temp-32)/1.8:temp;
   const rate=({blizzard:.35,snowy:.16,'snowy-rainy':.05})[kind]||0;
-  const key='skyview:surface:1:'+card.cfg.entity;
+  const place=card.cfg.entity==='weather.local'&&card.tvScale?
+    ':'+Math.round(card.ha.config.latitude*10)+':'+Math.round(card.ha.config.longitude*10):'';
+  const key='skyview:surface:1:'+card.cfg.entity+place;
   if(card.isPreview||card.cfg.preview_effects){
     card.surfaceKey=null;
     card.surface=surfaceAt(null,now,winter,celsius,rate);
@@ -80,6 +82,19 @@ function drawSurface(c,w,h,card){
     c.globalAlpha=clamp(ice*4);c.drawImage(frozen,0,0,620,365);c.restore();
   }
   c.restore();
+}
+function snowMatte(surface){
+  return Math.max(.74*surface.snow,surface.snowfall>=.16?.82:surface.snowfall>0?.36:0);
+}
+function powderOnIce(c,w,h,surface){
+  const opacity=snowMatte(surface);
+  if(!surface.ice||!opacity)return;
+  c.save();c.scale(w/620,h/365);
+  c.beginPath();lakeOutline(c);c.clip();
+  c.beginPath();c.rect(0,0,620,365);openChannel(c,surface.ice);c.clip('evenodd');
+  const g=c.createLinearGradient(0,298,0,365);
+  g.addColorStop(0,'#b4c6da');g.addColorStop(1,'#e2ecf6');
+  c.globalAlpha=opacity;c.fillStyle=g;c.fillRect(0,298,620,68);c.restore();
 }
 function lakeOutline(c){
   c.moveTo(142,305);c.lineTo(375,300);c.lineTo(404,306);

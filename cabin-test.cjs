@@ -16,7 +16,7 @@ const boatCtx=new Proxy({drawImage(img,x,y,w,h,dx,dy,dw,dh){
   headings.add(x);
   assert(Math.abs(dw/dh/aspect-w/h)<1e-6);
 }},{get:(target,key)=>target[key]??(()=>{})});
-for(let i=0;i<600;i++)rowboat(boatCtx,i/10,true,{naturalWidth:1254},aspect);
+for(let i=0;i<1200;i++)rowboat(boatCtx,i/10,true,{naturalWidth:1254},aspect);
 assert.equal(headings.size,5);
 // The whole family leaves by perspective, with each follower reaching
 // the far shore after the leader. No opacity cutoff at full scale.

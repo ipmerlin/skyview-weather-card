@@ -84,16 +84,21 @@ const gooseFrames=[
   [4,580,640,185,350,687],[651,595,597,261,965,687],
   [89,917,507,337,333,1009],[709,923,509,311,951,1014]
 ];
-// Interpolate adjacent registered poses. The last beat settles into a
-// glide on the same exposure, including the first frame of the next beat.
+// Start and end each stroke at the glide pose.
 const flightCycle=[2,3,4,5,4,3,2,1,0,1];
 const flock=[
   [0,0,1,1.55,0],[32,-14,.86,1.77,.61],[40,16,.96,1.63,.27],
   [67,-27,.74,1.81,.74],[82,32,.89,1.68,.45]
 ];
-// Blend on a small transparent surface. Straight source-over blending would
-// dim the body halfway through every wing stroke.
-function birdPose(c,card,img,k,frames,cycle,pos,width){
+// Two wing silhouettes cannot be cross-faded without a translucent second
+// pair. Sample one exposure, keeping the breast at the continuous flight origin.
+function flightPose(c,img,k,frames,cycle,pos,width){
+  const [sx,sy,sw,sh,bx,by]=frames[cycle[Math.round(pos)%cycle.length]];
+  const scale=width/sw;
+  c.drawImage(img,sx*k,sy*k,sw*k,sh*k,(sx-bx)*scale,(sy-by)*scale,width,sh*scale);
+}
+// Swimming swans still interpolate their neck positions while dipping.
+function swanPoseImage(c,card,img,k,frames,cycle,pos,width){
   const n=Math.floor(pos),f=pos-n,blend=f*f*(3-2*f);
   const buffer=card.buffers.birdPose??=document.createElement('canvas');
   if(buffer.width!==128){buffer.width=128;buffer.height=192}
@@ -128,8 +133,7 @@ function birds(c,t,preview,card){
       +.22*(1-Math.cos(tau*beat));
     c.save();c.translate(x,y);
     c.rotate(.055+.07*Math.cos(x*.012)+.03*Math.sin(age+phase*6));
-    c.globalAlpha=.54+.44*size;
-    birdPose(c,card,atlas,k,gooseFrames,flightCycle,(beat%1)*flightCycle.length,size*(22+2*Math.sin(x*.006)));
+    flightPose(c,atlas,k,gooseFrames,flightCycle,(beat%1)*flightCycle.length,size*(22+2*Math.sin(x*.006)));
     c.restore();
   }
 }
@@ -178,7 +182,8 @@ function lakeBuffer(card,land,width){
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.save();ctx.scale(width/480,height/65);ctx.translate(-140,-300);
   clipLake(ctx,card.surface.ice);
-  ctx.drawImage(land,0,0,620,365);ctx.restore();
+  const offset=land.cropTop||0,top=365*offset/(land.height+offset);
+  ctx.drawImage(land,0,top,620,365-top);ctx.restore();
   const base=ctx.getImageData(0,0,width,height).data;
   // Soften the transition to sheltered water close to the shore. Only
   // fade inside the mask, never extend the water onto land.
@@ -194,12 +199,66 @@ function lakeBuffer(card,land,width){
   }
   return {canvas,ctx,base,frame,width,height,edge};
 }
+// Fine wind ripples need much more vertical detail than the displacement
+// grid. Project the wave spectrum into a small seamless strip just once.
+// Two moving samples break up the ridges without a full-resolution readback.
+function rippleStrip(card){
+  if(card.buffers.ridges)return card.buffers.ridges;
+  const strip=card.buffers.ridges=document.createElement('canvas');
+  const width=strip.width=512,height=strip.height=144;
+  const ctx=strip.getContext('2d'),image=ctx.createImageData(width,height);
+  const tile=waveSpectrum(),data=image.data;
+  for(let j=0;j<height;j++){
+    const depth=j/height,y=380*Math.log(.5+depth);
+    for(let i=0;i<width;i++){
+      const bend=waveAt(tile,i*.5,y*.16);
+      const slope=waveAt(tile,i,y+1.55*bend)+.41*waveAt(tile,i*2,y*1.44+19);
+      const p=4*(j*width+i),lit=slope>0;
+      data[p]=lit?168:5;data[p+1]=lit?206:19;data[p+2]=lit?230:34;
+      data[p+3]=Math.min(1,depth*13)*(lit?48:72)*Math.max(0,Math.abs(slope)-.38)**2;
+    }
+  }
+  ctx.putImageData(image,0,0);
+  return strip;
+}
+function fineRipples(c,card,water){
+  const strip=rippleStrip(card),power=water.power;
+  const travel=card.waveTravel+(card.t-water.time)*water.velocity;
+  for(let i=0;i<2;i++){
+    const span=(i?186:240)*(1+.29*power);
+    const shift=wrap(travel*(i?.46:.81),span);
+    const lift=(i?1.4:2.1)*Math.sin(card.t*(i?.74:.53));
+    c.globalAlpha=card.light.ambient*Math.sqrt(power)*(i?.51:.76);
+    for(let x=140+shift-span;x<620;x+=span){
+      c.drawImage(strip,x,297+lift,span+.15,71);
+    }
+  }
+}
 function ripples(c,w,h,card,land){
   const {wind,gust,unavailable}=card.model;
   if(unavailable||(!wind&&!gust)||card.surface.ice>=1||!card.pic.naturalWidth)return 0;
-  const width=card.cfg.eco?416:Math.min(896,Math.max(384,Math.round(c.getTransform().a*w*480/620)));
+  const width=card.waveWidth??(card.cfg.eco?416:Math.min(896,Math.max(384,Math.round(c.getTransform().a*w*480/620))));
   if(card.layers.water?.width!==width)card.layers.water=lakeBuffer(card,land,width);
-  const {canvas,ctx,base,frame,height,edge}=card.layers.water;
+  const water=card.layers.water;
+  // Reuse only the lake texture between simulation steps. The camera, birds
+  // and foreground still advance at the display cadence.
+  if(!card.waveHz||water.next==null||card.t>=water.next-.001||card.t<water.time||
+     water.wind!==wind||water.gust!==gust){
+    water.opacity=updateWaves(card,water,w);
+    water.time=card.t;water.wind=wind;water.gust=gust;
+    if(card.waveHz)water.next=card.t+1/card.waveHz;
+  }
+  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
+  // Keep the original high-frequency shoreline and cabin reflections visible.
+  c.globalAlpha=.32+.24*water.power;
+  c.drawImage(water.canvas,140,300,480,65);
+  fineRipples(c,card,water);
+  c.restore();
+  return water.opacity*.74;
+}
+function updateWaves(card,water,w){
+  const {wind,gust}=card.model;
+  const {width,ctx,base,frame,height,edge}=water;
   const tile=waveSpectrum(),out=frame.data,t=card.t;
   const speed=Math.min(24,Math.abs(wind)),dir=Math.sign(wind)||1;
   const pulse=(.5+.5*Math.sin(t*1.18+.48*Math.sin(t*1.9)))**3;
@@ -208,7 +267,9 @@ function ripples(c,w,h,card,land){
   // Integrate travel so weather updates do not jump to a different phase.
   const dt=Math.max(0,Math.min(.15,t-(card.waveTime??t)));
   card.waveTime=t;
-  const travel=card.waveTravel=(card.waveTravel??0)+dir*dt*(3+1.6*speed);
+  water.power=power;
+  water.velocity=dir*(3+1.6*speed);
+  const travel=card.waveTravel=(card.waveTravel??0)+dt*water.velocity;
   const {ambient,direct,moonlight,sun,moon,warm}=card.light;
   const solar=direct>.48*moonlight,shine=solar?direct:.48*moonlight;
   const center=(solar?sun:moon).x/w*620-140;
@@ -253,8 +314,6 @@ function ripples(c,w,h,card,land){
     }
   }
   ctx.putImageData(frame,0,0);
-  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
-  c.drawImage(canvas,140,300,480,65);c.restore();
   return opacity;
 }
 function splash(c,t,preview,summer,card){
@@ -321,16 +380,16 @@ function boatPose(t,preview,card){
   // Separate scenes share the same distant turn. Short gaps between
   // swims only allow a distant excursion, never a sped-up crossing.
   const trip=card&&swimWindow(card,t);
-  let period=preview?60:120,elapsed=preview?t-9:t,reach=1;
+  let period=preview?120:210,elapsed=preview?t-9:t,reach=1;
   if(trip){
     const gap=trip.period-trip.duration;
     const laps=Math.max(1,Math.round(gap/period));
     period=gap/laps;
     elapsed=trip.age-trip.duration-period/2;
-    reach=Math.min(1,period/(preview?60:90));
+    reach=Math.min(1,period/(preview?120:180));
   }
   const phase=tau*elapsed/period;
-  const a=phase-.055*Math.sin(2*phase);
+  const a=phase+.035*Math.sin(2*phase);
   const s=Math.sin(a),z=Math.cos(a),depth=(1+z)/2;
   const edge=trip?clamp(Math.min(trip.period-trip.age,trip.age-trip.duration)/5):1;
   const scale=(.21+.94*depth)*reach*edge*edge*(3-2*edge);
@@ -340,25 +399,72 @@ function boatPose(t,preview,card){
   return {x:306+10*depth*reach+radius*s,y:301+17*depth*reach,scale,
     forward:dx/length,toward:dy/length};
 }
+const strokeTime=3.6;
+function bladeTip(b,side,phase){
+  const swing=-Math.sin(phase),sweep=13*swing;
+  return [(-4+sweep)*b.forward-side*19*b.toward,
+    .6+2.6*Math.cos(phase)+2.4*side*b.forward+.18*sweep*b.toward,
+    4*(swing*b.forward-side*b.toward)];
+}
+function boatWater(c,t,preview,card,boat){
+  c.save();clipLake(c,0);
+  // Follow the stern through the turn. Project the opening wake across
+  // the hull's heading, compressing its depth in the camera plane.
+  const trail=[];
+  for(let i=0;i<=12;i++){
+    const u=i/12,b=i?boatPose(t-u*9,preview,card):boat;
+    if(b.scale<.02)break;
+    trail.push(b);
+  }
+  for(const side of [-1,1]){
+    for(let ridge=0;ridge<2;ridge++){
+      c.save();c.globalAlpha*=(ridge?.45:.85)*Math.min(1,boat.scale*1.6);
+      c.beginPath();
+      for(let i=0;i<trail.length;i++){
+        const b=trail[i],u=i/12;
+        const beam=side*(5+14*u+ridge*3+.6*Math.sin(12*u-t*2));
+        const aft=23+ridge*4+u*7;
+        const x=b.x-(aft*b.forward+beam*b.toward)*b.scale;
+        const y=b.y+1+b.scale*(beam*b.forward*.28-aft*b.toward*.24);
+        if(!i)c.moveTo(x,y);else c.lineTo(x,y);
+      }
+      const last=trail.at(-1);
+      const gradient=c.createLinearGradient(boat.x-22*boat.forward*boat.scale,boat.y-5*boat.toward*boat.scale,
+        last.x-30*last.forward*last.scale,last.y-7*last.toward*last.scale);
+      gradient.addColorStop(0,'#e1f6ff');gradient.addColorStop(.52,'#bddcecbb');gradient.addColorStop(1,'#a1cbdf00');
+      c.lineWidth=1.05*boat.scale;c.strokeStyle=gradient;c.stroke();
+      c.translate(0,.68*boat.scale);c.strokeStyle='#071e3855';c.stroke();c.restore();
+    }
+  }
+  // Sample the blade at entry and exit, leaving rings at the actual contact
+  // point while the boat moves on. Droplets follow short ballistic arcs.
+  for(const offset of [-.64,.64]){
+    const age=wrap(t-offset,strokeTime),b=boatPose(t-age,preview,card);
+    if(b.scale<.02)continue;
+    for(const side of [-1,1]){
+      const [x,y,tip]=bladeTip(b,side,offset*tau/strokeTime);
+      c.save();c.translate(b.x,b.y);c.scale(b.scale,b.scale);
+      c.translate(x+tip,y+1+.23*Math.sin((t-age)*1.65));
+      waveRing(c,0,0,1.3+6*Math.sqrt(age),.86*(1-age/strokeTime)**2,.18);
+      if(age<.6){
+        for(let i=0;i<8;i++){
+          const f=age/(.29+.04*i);
+          if(f>=1)continue;
+          const dx=Math.cos(i*2.4)*5-2*b.forward-side*b.toward;
+          const dy=(2+i%4)*4*f*(1-f);
+          disc(c,dx*f,-dy+.45*Math.sin(i),.45+.19*(i%3),'rgba(222,246,255,'+(.87*(1-f))+')');
+        }
+      }
+      c.restore();
+    }
+  }
+  c.restore();
+}
 function rowboat(c,t,preview,atlas,aspect,card){
   if(!atlas.naturalWidth)return;
   const {x,y,scale,forward,toward}=boatPose(t,preview,card);
   if(scale<.003)return;
-  // A pair of small eddies left behind by the oars instead of a motor wake.
-  const strokeTime=3.6;
-  if(card){
-    c.save();clipLake(c,false);
-    for(let i=0;i<2;i++){
-      const age=wrap(t,strokeTime)+i*strokeTime;
-      const b=boatPose(t-age,preview,card);
-      if(b.scale<.003)continue;
-      for(const side of [-1,1]){
-        waveRing(c,b.x-side*17*b.toward*b.scale,b.y+side*2.7*b.forward*b.scale,
-          (1+age*1.45)*b.scale,.32*(1-age/(2*strokeTime))**2*card.light.ambient,.19);
-      }
-    }
-    c.restore();
-  }
+  if(card&&scale>.02)boatWater(c,t,preview,card,{x,y,scale,forward,toward});
   c.save();c.translate(x,y+scale*.23*Math.sin(t*1.65));c.scale(scale,scale);
   // Select photographed headings by the tangent of the course. Keep the
   // broadside, three-quarter and end views anchored to one waterline.
@@ -369,13 +475,11 @@ function rowboat(c,t,preview,atlas,aspect,card){
   const phase=t*tau/strokeTime,k=atlas.naturalWidth/1254;
   const direction=forward<0?-1:1;
   const oar=side=>{
-    const sweep=13*Math.sin(phase);
-    const blade=(-4+sweep)*forward-side*19*toward;
-    const y=.6+2.6*Math.cos(phase)+2.4*side*forward+.18*sweep*toward;
+    const [blade,y,tip]=bladeTip({forward,toward},side,phase);
     const grip=-3.6*forward-side*1.1*toward;
     stroke(c,'#573620',1.25,grip,-7.7,blade,y);
     stroke(c,'#c89b63',.55,grip,-8,blade,y-.35);
-    stroke(c,'#90603c',2.2,blade,y,blade+4*(Math.sin(phase)*forward-side*toward),y+1);
+    stroke(c,'#90603c',2.2,blade,y,blade+tip,y+1);
   };
   for(const reflected of [true,false]){
     c.save();

@@ -78,7 +78,7 @@ function winterBirds(c,card){
     const beat=Math.min(4,wrap(age*(tit?3.7:1.9)+i*.31,5.25));
     const x=age*42-23-i*39,y=(tit?198:116)+i*9+7*Math.sin(age*(tit?1.55:.84)+i*4);
     c.save();c.translate(x,y);
-    birdPose(c,card,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
+    flightPose(c,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
     c.restore();
   }
 }
@@ -105,8 +105,8 @@ function swimWindow(card,t){
   if(unavailable||!enabled(card,'swans')||card.feature==='boat'||
     (season!=='summer'&&season!=='spring')||elev<=0||!fairWeather(kind)||
     card.surface.ice||Math.abs(wind)>=5)return null;
-  const period=card.isPreview?(card.feature==='swans'?40:100):eventInterval(card,'swans');
-  const duration=card.isPreview?39:Math.min(55,period*.6);
+  const period=card.isPreview?(card.feature==='swans'?85:210):eventInterval(card,'swans');
+  const duration=card.isPreview?84:Math.min(100,period*.6);
   return {period,duration,age:wrap(t-(card.isPreview?0:21),period)};
 }
 function swanProgress(card){
@@ -116,7 +116,7 @@ function swanProgress(card){
 function swanPose(f,i){
   const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
   const u=clamp((f-i*.018)/.928);
-  const approach=smooth(u/.28),away=smooth((u-.48)/.52);
+  const approach=smooth(u/.36),away=smooth((u-.46)/.54);
   const size=approach*(1-away);
   return {size,x:198+145*u-9.5*i*(1-away),
     y:299+8*(1-away)+size*(7+i*1.6)+.36*size*Math.sin(u*48+i)};
@@ -125,6 +125,9 @@ const swanFrames=[0,1,2,3].map(i=>[i*313.5,672,310,246,i*313.5+155,902]);
 function swanFamily(c,card,f){
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
+  const sprite=card.buffers.swanSprite??=document.createElement('canvas');
+  if(sprite.width!==144){sprite.width=144;sprite.height=96}
+  const a=sprite.getContext('2d');
   for(let i=0;i<5;i++){
     const {size,x,y}=swanPose(f,i);
     if(size<.012)continue;
@@ -136,14 +139,21 @@ function swanFamily(c,card,f){
     const age=wrap(card.t-7.5-i*1.72,15.7);
     const dip=baby?0:clamp(Math.min(age,4.6-age)/1.75)*clamp((size-.54)*4);
     if(dip>.65)waveRing(c,6,0,2+3*wrap(age,1),.45*(1-wrap(age,1)),.2);
-    c.beginPath();c.rect(-12,-16,24,16.3);c.clip();
+    // Pose once, then reflect the visible pixels at the same waterline.
+    a.setTransform(6,0,0,6,72,96);a.clearRect(-12,-16,24,16);
     const pitch=clamp((dip-.72)/.28);
-    c.rotate(.52*pitch);c.translate(0,.82*pitch);
-    if(baby){
-      c.drawImage(img,i*313.5*k,965*k,310*k,220*k,-w/2,-h+.5,w,h);
-    }else{
-      birdPose(c,card,img,k,swanFrames,[0,3,1,2],Math.min(3,dip*3/.72),w);
+    a.rotate(.52*pitch);a.translate(0,.82*pitch);
+    if(baby)a.drawImage(img,i*313.5*k,965*k,310*k,220*k,-w/2,-h+.5,w,h);
+    else swanPoseImage(a,card,img,k,swanFrames,[0,3,1,2],Math.min(3,dip*3/.72),w);
+    c.save();c.scale(1,-.72);
+    const breeze=Math.min(1,Math.abs(card.model.wind)/5);
+    for(let j=0;j<(baby?5:13);j++){
+      const drift=(.1+breeze*.44+j*.03)*Math.sin(j*2.3+card.t*2.7+i);
+      c.globalAlpha=card.light.ambient*(.68-.2*breeze)*(1-j/17);
+      c.drawImage(sprite,0,90-j*6,144,6,-12+drift,-1-j,24,1.06);
     }
+    c.restore();
+    c.drawImage(sprite,-12,-16,24,16);
     c.restore();
   }
 }
@@ -187,8 +197,8 @@ function nature(c,w,h,card){
   const {t,season,model:{wind,elev,a,kind,period},surface:{temperature,snow,ice},feature}=card;
   const winter=season==='winter',summer=season==='summer',fair=fairWeather(kind);
   c.save();c.scale(w/620,h/365);
-  if(card.auroraStrength&&enabled(card,'reflection')){
-    c.save();clipLake(c,0);c.globalCompositeOperation='screen';
+  if(ice<1&&card.auroraStrength&&enabled(card,'reflection')){
+    c.save();clipLake(c,ice);c.globalCompositeOperation='screen';
     c.globalAlpha=card.auroraStrength*(ice?.24:.48);
     c.translate(-42+18*Math.sin(t*.18),382);c.scale(1,-1);c.drawImage(card.auroraCanvas,0,0,704,104);c.restore();
   }
