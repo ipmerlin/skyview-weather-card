@@ -31,6 +31,26 @@ function arrival(c,card){
   }
   if(enabled(card,'exhaust')&&card.surface.temperature<0&&!card.motion.matches&&card.cfg.animate!==false)steam(c,(enabled(card,'arrival')?x:545)+21,285,card,clamp((13-age)/5));
 }
+// The flat patch below the right boulder is lower than the cabin path.
+const logSite={x:604,y:300};
+function woodpile(c,w,h,card){
+  if(card.cfg.effects===false||card.model.unavailable||!enabled(card,'walker'))return;
+  const atlas=loadPlate(card,'village'),k=atlas.naturalWidth/1254;
+  if(!k)return;
+  c.save();c.scale(w/620,h/365);c.translate(logSite.x,logSite.y);
+  // Match the sloping bottom row of logs. Bury its lower edge in snow.
+  c.transform(1,-.135,0,1,0,0);
+  c.save();c.scale(1,.14);
+  const shadow=c.createRadialGradient(0,0,0,0,0,10);
+  shadow.addColorStop(0,'#08101bb0');shadow.addColorStop(.64,'#08101b73');
+  shadow.addColorStop(1,'#08101b00');
+  c.fillStyle=shadow;c.fillRect(-10,-10,20,20);c.restore();
+  c.beginPath();c.moveTo(-9,-12);c.lineTo(9,-12);
+  for(let i=9;i>=-9;i-=.45)c.lineTo(i,-.18+.16*Math.sin(i*3)+.09*Math.sin(i*7));
+  c.closePath();c.clip();
+  c.drawImage(atlas,6*k,1010*k,302*k,223*k,-8,-10.75+1.55*card.surface.snow,16,11.8);
+  c.restore();
+}
 function village(c,w,h,card){
   const {t,season,model:{elev,wind,kind},cabin,feature,isPreview,light:{day}}=card;
   const atlas=loadPlate(card,'village'),k=atlas.naturalWidth/1254;
@@ -79,12 +99,11 @@ function village(c,w,h,card){
   }
   if(occupied&&fair&&elev>0&&card.previewAnimal==null){
     if(enabled(card,'walker')){
-      photo(6,1010,302,223,594,280,17,11);
       const age=isPreview?(feature==='walker'?wrap(t,16):99):wrap(t-32,eventInterval(card,'walker'));
       if(age<16){
         const back=age>8,f=clamp(Math.min(age,16-age)/7.6);
         c.save();c.globalAlpha=clamp(Math.min(age,16-age)*3);
-        photo(313.5*Math.floor(age*6%4),back?314:0,313,311,503+83*f,279+2*Math.sin(f*Math.PI),16,16,back);c.restore();
+        photo(313.5*Math.floor(age*6%4),back?314:0,313,311,503+(logSite.x-8-503)*f,279+(logSite.y-279)*f*f,16,16,back);c.restore();
       }
     }
     if(enabled(card,'dog')){

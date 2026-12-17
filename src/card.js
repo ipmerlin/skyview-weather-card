@@ -294,6 +294,7 @@ class Skyview extends HTMLElement {
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
       prepareFir(land,w,h,this);
+      woodpile(land,w,h,this);
       shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
       land.globalCompositeOperation='source-atop';
