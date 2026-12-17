@@ -1223,35 +1223,52 @@ const gooseFrames=[
   [4,580,640,185,350,687],[651,595,597,261,965,687],
   [89,917,507,337,333,1009],[709,923,509,311,951,1014]
 ];
-const flightCycle=[2,3,4,5,3,2,1,0,1];
+// Interpolate adjacent registered poses. The last beat settles into a
+// glide on the same exposure, including the first frame of the next beat.
+const flightCycle=[2,3,4,5,4,3,2,1,0,1];
 const flock=[
-  // distance behind the leader, height offset, apparent size, beats/s, phase
-  [0,0,1,2.38,0],[32,-14,.86,2.56,.61],[40,16,.96,2.44,.27],
-  [67,-27,.74,2.68,.74],[82,32,.89,2.51,.45]
+  [0,0,1,1.55,0],[32,-14,.86,1.77,.61],[40,16,.96,1.63,.27],
+  [67,-27,.74,1.81,.74],[82,32,.89,1.68,.45]
 ];
+// Blend on a small transparent surface. Straight source-over blending would
+// dim the body halfway through every wing stroke.
+function birdPose(c,card,img,k,frames,cycle,pos,width){
+  const n=Math.floor(pos),f=pos-n,blend=f*f*(3-2*f);
+  const buffer=card.buffers.birdPose??=document.createElement('canvas');
+  if(buffer.width!==128){buffer.width=128;buffer.height=192}
+  const a=buffer.getContext('2d');
+  a.clearRect(0,0,128,192);
+  a.globalCompositeOperation='lighter';
+  for(let i=0;i<2;i++){
+    const weight=i?blend:1-blend;
+    if(!weight)continue;
+    const [sx,sy,sw,sh,bx,by]=frames[cycle[(n+i)%cycle.length]];
+    const s=96/sw;
+    a.globalAlpha=weight;
+    a.drawImage(img,sx*k,sy*k,sw*k,sh*k,64+(sx-bx)*s,96+(sy-by)*s,96,sh*s);
+  }
+  const scale=width/96;
+  c.drawImage(buffer,-64*scale,-96*scale,128*scale,192*scale);
+}
 function birds(c,t,preview,card){
   if(card.season==='winter')return winterBirds(c,card);
-  const age=wrap(t,preview?14:eventInterval(card,'birds'));
-  if(age>13)return;
+  const age=wrap(t,preview?21:eventInterval(card,'birds'));
+  if(age>20)return;
   const atlas=loadPlate(card,'birds');
   if(!atlas.naturalWidth)return;
   const k=atlas.naturalWidth/1254;
-  const drift=Math.min(8,Math.max(-8,card.model.wind))*.55;
-  const lead=age*(63+drift)-24;
+  const drift=Math.min(8,Math.max(-8,card.model.wind))*.42;
+  const lead=age*(42+drift)-24;
   for(const [lag,offset,size,rate,phase] of flock){
-    const x=lead-lag+3*Math.sin(age*.85+phase*6);
+    const x=lead-lag+3*Math.sin(age*.65+phase*6);
     if(x< -18||x>638)continue;
-    // End each series of four beats on the extended-wing pose to glide.
-    const beat=wrap((age+phase)*rate,5.7);
-    const frame=beat<4?flightCycle[Math.floor((beat%1)*flightCycle.length)]:2;
-    const [sx,sy,sw,sh,bx,by]=gooseFrames[frame];
-    const y=108-.048*x+offset+6*Math.sin(x*.012)+2*Math.sin(age*1.7+phase*6)
-      +(beat<4?.55*Math.sin(tau*beat):0);
-    const scale=size*(.038+.004*Math.sin(x*.006));
+    const beat=Math.min(4,wrap((age+phase)*rate,6));
+    const y=108-.048*x+offset+6*Math.sin(x*.012)+2*Math.sin(age*1.1+phase*6)
+      +.22*(1-Math.cos(tau*beat));
     c.save();c.translate(x,y);
     c.rotate(.055+.07*Math.cos(x*.012)+.03*Math.sin(age+phase*6));
     c.globalAlpha=.54+.44*size;
-    c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,(sx-bx)*scale,(sy-by)*scale,sw*scale,sh*scale);
+    birdPose(c,card,atlas,k,gooseFrames,flightCycle,(beat%1)*flightCycle.length,size*(22+2*Math.sin(x*.006)));
     c.restore();
   }
 }
@@ -1386,7 +1403,7 @@ function splash(c,t,preview,summer,card){
   let x=310+Math.sin(Math.floor((t-2)/period)*17)*46;
   if(summer){
     // Keep the entire jump and its rings clear of the moving hull.
-    const path=[0,.6,1.2,1.8,2.3].map(dt=>boatPose(start+dt,preview));
+    const path=[0,.6,1.2,1.8,2.3].map(dt=>boatPose(start+dt,preview,card));
     if(path.some(b=>Math.abs(b.x-x-14)<42+29*b.scale))x=path[2].x<314?392:196;
   }
   const img=loadPlate(card,'trout');
@@ -1439,38 +1456,56 @@ function waveRing(c,x,y,r,alpha,aspect){
 }
 // A closed course narrows towards the valley. The tangent sets the heading
 // in the water plane, before vertical foreshortening.
-function boatPose(t,preview){
-  const a=tau*(preview?(t-9)/24:t/72);
+function boatPose(t,preview,card){
+  // Separate scenes share the same distant turn. Short gaps between
+  // swims only allow a distant excursion, never a sped-up crossing.
+  const trip=card&&swimWindow(card,t);
+  let period=preview?60:120,elapsed=preview?t-9:t,reach=1;
+  if(trip){
+    const gap=trip.period-trip.duration;
+    const laps=Math.max(1,Math.round(gap/period));
+    period=gap/laps;
+    elapsed=trip.age-trip.duration-period/2;
+    reach=Math.min(1,period/(preview?60:90));
+  }
+  const phase=tau*elapsed/period;
+  const a=phase-.055*Math.sin(2*phase);
   const s=Math.sin(a),z=Math.cos(a),depth=(1+z)/2;
-  const scale=.21+.94*depth;
-  const radius=34+42*depth;
-  const dx=radius*z-21*s*s-5*s,dy=-60*s;
+  const edge=trip?clamp(Math.min(trip.period-trip.age,trip.age-trip.duration)/5):1;
+  const scale=(.21+.94*depth)*reach*edge*edge*(3-2*edge);
+  const radius=(34+42*depth)*reach;
+  const dx=radius*z-reach*(21*s*s+5*s),dy=-60*s*reach;
   const length=Math.hypot(dx,dy);
-  return {x:306+10*depth+radius*s,y:301+17*depth,scale,
+  return {x:306+10*depth*reach+radius*s,y:301+17*depth*reach,scale,
     forward:dx/length,toward:dy/length};
 }
-function rowboat(c,t,preview,atlas,aspect){
+function rowboat(c,t,preview,atlas,aspect,card){
   if(!atlas.naturalWidth)return;
-  const {x,y,scale,forward,toward}=boatPose(t,preview);
-  c.save();clipLake(c,false);
-  for(const side of [-1,1]){
-    c.beginPath();
-    for(let i=0;i<=12;i++){
-      const b=boatPose(t-(preview?1:3)*(.5+i*.08),preview);
-      const spread=side*b.scale*(3+i*1.1);
-      c.lineTo(b.x-b.toward*spread,b.y+b.forward*spread*.22);
+  const {x,y,scale,forward,toward}=boatPose(t,preview,card);
+  if(scale<.003)return;
+  // A pair of small eddies left behind by the oars instead of a motor wake.
+  const strokeTime=3.6;
+  if(card){
+    c.save();clipLake(c,false);
+    for(let i=0;i<2;i++){
+      const age=wrap(t,strokeTime)+i*strokeTime;
+      const b=boatPose(t-age,preview,card);
+      if(b.scale<.003)continue;
+      for(const side of [-1,1]){
+        waveRing(c,b.x-side*17*b.toward*b.scale,b.y+side*2.7*b.forward*b.scale,
+          (1+age*1.45)*b.scale,.32*(1-age/(2*strokeTime))**2*card.light.ambient,.19);
+      }
     }
-    c.lineWidth=.8*scale;c.strokeStyle='#d9f4ff85';c.stroke();
+    c.restore();
   }
-  c.restore();
-  c.save();c.translate(x,y+scale*.42*Math.sin(t*2));c.scale(scale,scale);
+  c.save();c.translate(x,y+scale*.23*Math.sin(t*1.65));c.scale(scale,scale);
   // Select photographed headings by the tangent of the course. Keep the
   // broadside, three-quarter and end views anchored to one waterline.
   const angle=Math.atan2(Math.abs(toward),Math.abs(forward));
   const views=toward>0?[[48,0,1164,353],[15,378,573,404],[72,801,474,437]]:
     [[48,0,1164,353],[648,395,592,377],[698,801,478,430]];
   const height=16.2+3.4*toward*toward;
-  const phase=t*2.45,k=atlas.naturalWidth/1254;
+  const phase=t*tau/strokeTime,k=atlas.naturalWidth/1254;
   const direction=forward<0?-1:1;
   const oar=side=>{
     const sweep=13*Math.sin(phase);
@@ -1579,8 +1614,8 @@ function sceneEffects(c,w,h,card,layer){
       if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
-        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'),620*h/(365*w));
-        if(enabled(card,'fish'))splash(c,t,preview,boating,card);
+        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'),620*h/(365*w),card);
+        if(card.swim==null&&enabled(card,'fish'))splash(c,t,preview,boating,card);
       }
     }
   }
@@ -2095,19 +2130,21 @@ function skyWeather(c,w,h,card){
   c.restore();
 }
 function winterBirds(c,card){
-  const {t,isPreview,feature}=card,period=isPreview?14:eventInterval(card,'birds');
+  const {t,isPreview,feature}=card,period=isPreview?22:eventInterval(card,'birds');
   const age=wrap(t,period);
-  if(age>13)return;
+  if(age>21)return;
   const tit=isPreview&&['tits','crows'].includes(feature)?feature==='tits':Math.floor(t/period)%2===1;
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
-  const frames=tit?[[4,355,298,265,565],[310,481,300,125,540],[633,468,300,218,545],[945,459,300,144,530]]:
-    [[8,2,300,309,225],[317,145,310,175,217],[635,143,300,236,222],[943,58,310,230,215]];
+  const frames=tit?[[4,355,298,265,151,565],[310,481,300,125,465,540],[633,468,300,218,786,545],[945,459,300,144,1096,530]]:
+    [[8,2,300,309,155,225],[317,145,310,175,472,217],[635,143,300,236,785,222],[943,58,310,230,1098,215]];
+  const cycle=[1,2,1,3,0,3];
   for(let i=0;i<(tit?5:3);i++){
-    const [sx,sy,sw,sh,base]=frames[Math.floor(wrap(age*(tit?6:2.6)+i*.31,1)*4)];
-    const x=age*65-23-i*39,y=(tit?198:116)+i*9+12*Math.sin(age*(tit?3:1)+i*4);
-    const s=(tit?12:19)*(1-.05*i)/sw;
-    c.drawImage(img,sx*k,sy*k,sw*k,sh*k,x,y-(base-sy)*s,sw*s,sh*s);
+    const beat=Math.min(4,wrap(age*(tit?3.7:1.9)+i*.31,5.25));
+    const x=age*42-23-i*39,y=(tit?198:116)+i*9+7*Math.sin(age*(tit?1.55:.84)+i*4);
+    c.save();c.translate(x,y);
+    birdPose(c,card,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
+    c.restore();
   }
 }
 function snowTracks(c,card,visit){
@@ -2127,28 +2164,53 @@ function snowTracks(c,card,visit){
   }
   c.restore();
 }
-// Reserve the water for the whole swim, including the fades at both ends.
-function swanProgress(card){
+// The last chick must clear the distant reach before a boat can return.
+function swimWindow(card,t){
   const {season,model:{kind,elev,wind,unavailable}}=card;
   if(unavailable||!enabled(card,'swans')||card.feature==='boat'||
     (season!=='summer'&&season!=='spring')||elev<=0||!fairWeather(kind)||
     card.surface.ice||Math.abs(wind)>=5)return null;
-  const period=card.isPreview?(card.feature==='swans'?40:72):eventInterval(card,'swans');
-  const age=wrap(card.t-(card.isPreview?0:21),period);
-  return age<39?age/39:null;
+  const period=card.isPreview?(card.feature==='swans'?40:100):eventInterval(card,'swans');
+  const duration=card.isPreview?39:Math.min(55,period*.6);
+  return {period,duration,age:wrap(t-(card.isPreview?0:21),period)};
 }
+function swanProgress(card){
+  const trip=swimWindow(card,card.t);
+  return trip&&trip.age<trip.duration?trip.age/trip.duration:null;
+}
+function swanPose(f,i){
+  const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
+  const u=clamp((f-i*.018)/.928);
+  const approach=smooth(u/.28),away=smooth((u-.48)/.52);
+  const size=approach*(1-away);
+  return {size,x:198+145*u-9.5*i*(1-away),
+    y:299+8*(1-away)+size*(7+i*1.6)+.36*size*Math.sin(u*48+i)};
+}
+const swanFrames=[0,1,2,3].map(i=>[i*313.5,672,310,246,i*313.5+155,902]);
 function swanFamily(c,card,f){
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
-  c.save();c.globalAlpha=clamp(Math.min(f,1-f)*9);
   for(let i=0;i<5;i++){
-    const baby=i>0&&i<4,x=257+38*f-i*12,y=310+i*1.25+Math.sin(card.t*1.9+i)*.5;
-    const w=baby?7:16,h=baby?4.6:12;
-    waveRing(c,x,y,w*.83,.3*card.light.ambient,.1);
-    oval(c,x,y+.5,w*.4,1.1,'#12263973');
-    c.drawImage(img,(i%4)*313.5*k,(baby?965:687)*k,310*k,220*k,x-w/2,y-h+1,w,h);
+    const {size,x,y}=swanPose(f,i);
+    if(size<.012)continue;
+    const baby=i>0&&i<4,w=baby?7:16,h=baby?4.6:12;
+    c.save();c.translate(x,y);c.scale(size,size);
+    waveRing(c,0,0,w*.83,.3*card.light.ambient,.1);
+    oval(c,0,.5,w*.4,1.1,'#12263973');
+    // Successive neck poses followed by a forward pitch at the waterline.
+    const age=wrap(card.t-7.5-i*1.72,15.7);
+    const dip=baby?0:clamp(Math.min(age,4.6-age)/1.75)*clamp((size-.54)*4);
+    if(dip>.65)waveRing(c,6,0,2+3*wrap(age,1),.45*(1-wrap(age,1)),.2);
+    c.beginPath();c.rect(-12,-16,24,16.3);c.clip();
+    const pitch=clamp((dip-.72)/.28);
+    c.rotate(.52*pitch);c.translate(0,.82*pitch);
+    if(baby){
+      c.drawImage(img,i*313.5*k,965*k,310*k,220*k,-w/2,-h+.5,w,h);
+    }else{
+      birdPose(c,card,img,k,swanFrames,[0,3,1,2],Math.min(3,dip*3/.72),w);
+    }
+    c.restore();
   }
-  c.restore();
 }
 // Timing is relative to release, so detached snow never follows the branch back.
 function branchSnow(c,card){

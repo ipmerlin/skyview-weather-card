@@ -65,19 +65,21 @@ function skyWeather(c,w,h,card){
   c.restore();
 }
 function winterBirds(c,card){
-  const {t,isPreview,feature}=card,period=isPreview?14:eventInterval(card,'birds');
+  const {t,isPreview,feature}=card,period=isPreview?22:eventInterval(card,'birds');
   const age=wrap(t,period);
-  if(age>13)return;
+  if(age>21)return;
   const tit=isPreview&&['tits','crows'].includes(feature)?feature==='tits':Math.floor(t/period)%2===1;
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
-  const frames=tit?[[4,355,298,265,565],[310,481,300,125,540],[633,468,300,218,545],[945,459,300,144,530]]:
-    [[8,2,300,309,225],[317,145,310,175,217],[635,143,300,236,222],[943,58,310,230,215]];
+  const frames=tit?[[4,355,298,265,151,565],[310,481,300,125,465,540],[633,468,300,218,786,545],[945,459,300,144,1096,530]]:
+    [[8,2,300,309,155,225],[317,145,310,175,472,217],[635,143,300,236,785,222],[943,58,310,230,1098,215]];
+  const cycle=[1,2,1,3,0,3];
   for(let i=0;i<(tit?5:3);i++){
-    const [sx,sy,sw,sh,base]=frames[Math.floor(wrap(age*(tit?6:2.6)+i*.31,1)*4)];
-    const x=age*65-23-i*39,y=(tit?198:116)+i*9+12*Math.sin(age*(tit?3:1)+i*4);
-    const s=(tit?12:19)*(1-.05*i)/sw;
-    c.drawImage(img,sx*k,sy*k,sw*k,sh*k,x,y-(base-sy)*s,sw*s,sh*s);
+    const beat=Math.min(4,wrap(age*(tit?3.7:1.9)+i*.31,5.25));
+    const x=age*42-23-i*39,y=(tit?198:116)+i*9+7*Math.sin(age*(tit?1.55:.84)+i*4);
+    c.save();c.translate(x,y);
+    birdPose(c,card,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
+    c.restore();
   }
 }
 function snowTracks(c,card,visit){
@@ -97,28 +99,53 @@ function snowTracks(c,card,visit){
   }
   c.restore();
 }
-// Reserve the water for the whole swim, including the fades at both ends.
-function swanProgress(card){
+// The last chick must clear the distant reach before a boat can return.
+function swimWindow(card,t){
   const {season,model:{kind,elev,wind,unavailable}}=card;
   if(unavailable||!enabled(card,'swans')||card.feature==='boat'||
     (season!=='summer'&&season!=='spring')||elev<=0||!fairWeather(kind)||
     card.surface.ice||Math.abs(wind)>=5)return null;
-  const period=card.isPreview?(card.feature==='swans'?40:72):eventInterval(card,'swans');
-  const age=wrap(card.t-(card.isPreview?0:21),period);
-  return age<39?age/39:null;
+  const period=card.isPreview?(card.feature==='swans'?40:100):eventInterval(card,'swans');
+  const duration=card.isPreview?39:Math.min(55,period*.6);
+  return {period,duration,age:wrap(t-(card.isPreview?0:21),period)};
 }
+function swanProgress(card){
+  const trip=swimWindow(card,card.t);
+  return trip&&trip.age<trip.duration?trip.age/trip.duration:null;
+}
+function swanPose(f,i){
+  const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
+  const u=clamp((f-i*.018)/.928);
+  const approach=smooth(u/.28),away=smooth((u-.48)/.52);
+  const size=approach*(1-away);
+  return {size,x:198+145*u-9.5*i*(1-away),
+    y:299+8*(1-away)+size*(7+i*1.6)+.36*size*Math.sin(u*48+i)};
+}
+const swanFrames=[0,1,2,3].map(i=>[i*313.5,672,310,246,i*313.5+155,902]);
 function swanFamily(c,card,f){
   const img=loadPlate(card,'winterbirds'),k=img.naturalWidth/1254;
   if(!k)return;
-  c.save();c.globalAlpha=clamp(Math.min(f,1-f)*9);
   for(let i=0;i<5;i++){
-    const baby=i>0&&i<4,x=257+38*f-i*12,y=310+i*1.25+Math.sin(card.t*1.9+i)*.5;
-    const w=baby?7:16,h=baby?4.6:12;
-    waveRing(c,x,y,w*.83,.3*card.light.ambient,.1);
-    oval(c,x,y+.5,w*.4,1.1,'#12263973');
-    c.drawImage(img,(i%4)*313.5*k,(baby?965:687)*k,310*k,220*k,x-w/2,y-h+1,w,h);
+    const {size,x,y}=swanPose(f,i);
+    if(size<.012)continue;
+    const baby=i>0&&i<4,w=baby?7:16,h=baby?4.6:12;
+    c.save();c.translate(x,y);c.scale(size,size);
+    waveRing(c,0,0,w*.83,.3*card.light.ambient,.1);
+    oval(c,0,.5,w*.4,1.1,'#12263973');
+    // Successive neck poses followed by a forward pitch at the waterline.
+    const age=wrap(card.t-7.5-i*1.72,15.7);
+    const dip=baby?0:clamp(Math.min(age,4.6-age)/1.75)*clamp((size-.54)*4);
+    if(dip>.65)waveRing(c,6,0,2+3*wrap(age,1),.45*(1-wrap(age,1)),.2);
+    c.beginPath();c.rect(-12,-16,24,16.3);c.clip();
+    const pitch=clamp((dip-.72)/.28);
+    c.rotate(.52*pitch);c.translate(0,.82*pitch);
+    if(baby){
+      c.drawImage(img,i*313.5*k,965*k,310*k,220*k,-w/2,-h+.5,w,h);
+    }else{
+      birdPose(c,card,img,k,swanFrames,[0,3,1,2],Math.min(3,dip*3/.72),w);
+    }
+    c.restore();
   }
-  c.restore();
 }
 // Timing is relative to release, so detached snow never follows the branch back.
 function branchSnow(c,card){

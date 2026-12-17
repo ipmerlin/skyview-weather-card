@@ -16,8 +16,23 @@ const boatCtx=new Proxy({drawImage(img,x,y,w,h,dx,dy,dw,dh){
   headings.add(x);
   assert(Math.abs(dw/dh/aspect-w/h)<1e-6);
 }},{get:(target,key)=>target[key]??(()=>{})});
-for(let i=0;i<240;i++)rowboat(boatCtx,i/10,true,{naturalWidth:1254},aspect);
+for(let i=0;i<600;i++)rowboat(boatCtx,i/10,true,{naturalWidth:1254},aspect);
 assert.equal(headings.size,5);
+// The whole family leaves by perspective, with each follower reaching
+// the far shore after the leader. No opacity cutoff at full scale.
+const swanPose=require('node:vm').runInNewContext(require('fs').readFileSync('src/nature.js','utf8')+'\nswanPose',
+  {clamp:n=>Math.min(1,Math.max(0,n))});
+for(let i=0;i<5;i++){
+  let last=swanPose(.43,i);
+  assert(last.size>.94);
+  for(let n=44;n<=100;n++){
+    const next=swanPose(n/100,i);
+    assert(next.x>=last.x&&next.size<=last.size&&last.size-next.size<.04);
+    last=next;
+  }
+  assert.equal(last.size,0);
+}
+assert(swanPose(.9,4).size>swanPose(.9,0).size);
 // The root stays planted, wind reversal is continuous, and the elastic
 // response after a gust depends on time rather than frame count.
 const trees=require('node:vm').runInNewContext(require('fs').readFileSync('src/trees.js','utf8')+

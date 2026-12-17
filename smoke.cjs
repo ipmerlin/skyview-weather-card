@@ -1,7 +1,7 @@
 const {chromium}=require('playwright'),assert=require('node:assert');
 const pose=require('node:vm').runInNewContext(require('node:fs').readFileSync('src/effects.js','utf8')+'\nboatPose',{tau:2*Math.PI});
 for(const preview of [true,false]){
-  const start=preview?9:0, period=preview?24:72;
+  const start=preview?9:0, period=preview?60:120;
   let prev=pose(start,preview);
   for(let i=1;i<=720;i++){
     const b=pose(start+i*period/720,preview);
@@ -52,8 +52,8 @@ if(i===4)assert.equal(await p.locator('#condition').innerText(),'Метель');
 await p.selectOption('select[aria-label=Сценарий]','4');
 const pixels=()=>card.evaluate(e=>e.shadowRoot.querySelector('canvas').toDataURL());
 const first=await pixels();
-await p.waitForTimeout(150);
-assert.notEqual(first===await pixels(),true);
+await p.waitForFunction(before=>document.querySelector('main > skyview-weather-card')
+  .shadowRoot.querySelector('#scene').toDataURL()!==before,first,{timeout:3000,polling:150});
 await p.emulateMedia({reducedMotion:'reduce'});
 await p.waitForFunction(()=>document.querySelector("skyview-weather-card").motion.matches);await p.waitForTimeout(400);
 const still=await pixels();
@@ -72,7 +72,7 @@ for(const width of [720,320]){
       assert(size>0);
     }
     if(index===1){
-      for(const seconds of [9,14,21,28,33]){
+      for(const seconds of [9,22,39,55,69]){
         await card.evaluate((e,t)=>{e.t=t;e.draw()},seconds);
         await card.screenshot({path:'boat-'+width+'-'+seconds+'.local.png'});
       }
@@ -209,7 +209,7 @@ for(const width of [320,720]){
       return draw.call(this,image,...args);
     };
     try{
-      return [[9,'boat'],[12,null],[45,null],[81,null],[82,null,false]].map(([t,feature,swans=true])=>{
+      return [[9,'boat'],[12,null],[45,null],[109,null],[110,null,false]].map(([t,feature,swans=true])=>{
         seen={boat:false,swans:false,camp:false};
         e.t=t;e.feature=feature;e.cfg.show_swans=swans;e.draw();
         return seen;

@@ -84,35 +84,52 @@ const gooseFrames=[
   [4,580,640,185,350,687],[651,595,597,261,965,687],
   [89,917,507,337,333,1009],[709,923,509,311,951,1014]
 ];
-const flightCycle=[2,3,4,5,3,2,1,0,1];
+// Interpolate adjacent registered poses. The last beat settles into a
+// glide on the same exposure, including the first frame of the next beat.
+const flightCycle=[2,3,4,5,4,3,2,1,0,1];
 const flock=[
-  // distance behind the leader, height offset, apparent size, beats/s, phase
-  [0,0,1,2.38,0],[32,-14,.86,2.56,.61],[40,16,.96,2.44,.27],
-  [67,-27,.74,2.68,.74],[82,32,.89,2.51,.45]
+  [0,0,1,1.55,0],[32,-14,.86,1.77,.61],[40,16,.96,1.63,.27],
+  [67,-27,.74,1.81,.74],[82,32,.89,1.68,.45]
 ];
+// Blend on a small transparent surface. Straight source-over blending would
+// dim the body halfway through every wing stroke.
+function birdPose(c,card,img,k,frames,cycle,pos,width){
+  const n=Math.floor(pos),f=pos-n,blend=f*f*(3-2*f);
+  const buffer=card.buffers.birdPose??=document.createElement('canvas');
+  if(buffer.width!==128){buffer.width=128;buffer.height=192}
+  const a=buffer.getContext('2d');
+  a.clearRect(0,0,128,192);
+  a.globalCompositeOperation='lighter';
+  for(let i=0;i<2;i++){
+    const weight=i?blend:1-blend;
+    if(!weight)continue;
+    const [sx,sy,sw,sh,bx,by]=frames[cycle[(n+i)%cycle.length]];
+    const s=96/sw;
+    a.globalAlpha=weight;
+    a.drawImage(img,sx*k,sy*k,sw*k,sh*k,64+(sx-bx)*s,96+(sy-by)*s,96,sh*s);
+  }
+  const scale=width/96;
+  c.drawImage(buffer,-64*scale,-96*scale,128*scale,192*scale);
+}
 function birds(c,t,preview,card){
   if(card.season==='winter')return winterBirds(c,card);
-  const age=wrap(t,preview?14:eventInterval(card,'birds'));
-  if(age>13)return;
+  const age=wrap(t,preview?21:eventInterval(card,'birds'));
+  if(age>20)return;
   const atlas=loadPlate(card,'birds');
   if(!atlas.naturalWidth)return;
   const k=atlas.naturalWidth/1254;
-  const drift=Math.min(8,Math.max(-8,card.model.wind))*.55;
-  const lead=age*(63+drift)-24;
+  const drift=Math.min(8,Math.max(-8,card.model.wind))*.42;
+  const lead=age*(42+drift)-24;
   for(const [lag,offset,size,rate,phase] of flock){
-    const x=lead-lag+3*Math.sin(age*.85+phase*6);
+    const x=lead-lag+3*Math.sin(age*.65+phase*6);
     if(x< -18||x>638)continue;
-    // End each series of four beats on the extended-wing pose to glide.
-    const beat=wrap((age+phase)*rate,5.7);
-    const frame=beat<4?flightCycle[Math.floor((beat%1)*flightCycle.length)]:2;
-    const [sx,sy,sw,sh,bx,by]=gooseFrames[frame];
-    const y=108-.048*x+offset+6*Math.sin(x*.012)+2*Math.sin(age*1.7+phase*6)
-      +(beat<4?.55*Math.sin(tau*beat):0);
-    const scale=size*(.038+.004*Math.sin(x*.006));
+    const beat=Math.min(4,wrap((age+phase)*rate,6));
+    const y=108-.048*x+offset+6*Math.sin(x*.012)+2*Math.sin(age*1.1+phase*6)
+      +.22*(1-Math.cos(tau*beat));
     c.save();c.translate(x,y);
     c.rotate(.055+.07*Math.cos(x*.012)+.03*Math.sin(age+phase*6));
     c.globalAlpha=.54+.44*size;
-    c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,(sx-bx)*scale,(sy-by)*scale,sw*scale,sh*scale);
+    birdPose(c,card,atlas,k,gooseFrames,flightCycle,(beat%1)*flightCycle.length,size*(22+2*Math.sin(x*.006)));
     c.restore();
   }
 }
@@ -247,7 +264,7 @@ function splash(c,t,preview,summer,card){
   let x=310+Math.sin(Math.floor((t-2)/period)*17)*46;
   if(summer){
     // Keep the entire jump and its rings clear of the moving hull.
-    const path=[0,.6,1.2,1.8,2.3].map(dt=>boatPose(start+dt,preview));
+    const path=[0,.6,1.2,1.8,2.3].map(dt=>boatPose(start+dt,preview,card));
     if(path.some(b=>Math.abs(b.x-x-14)<42+29*b.scale))x=path[2].x<314?392:196;
   }
   const img=loadPlate(card,'trout');
@@ -300,38 +317,56 @@ function waveRing(c,x,y,r,alpha,aspect){
 }
 // A closed course narrows towards the valley. The tangent sets the heading
 // in the water plane, before vertical foreshortening.
-function boatPose(t,preview){
-  const a=tau*(preview?(t-9)/24:t/72);
+function boatPose(t,preview,card){
+  // Separate scenes share the same distant turn. Short gaps between
+  // swims only allow a distant excursion, never a sped-up crossing.
+  const trip=card&&swimWindow(card,t);
+  let period=preview?60:120,elapsed=preview?t-9:t,reach=1;
+  if(trip){
+    const gap=trip.period-trip.duration;
+    const laps=Math.max(1,Math.round(gap/period));
+    period=gap/laps;
+    elapsed=trip.age-trip.duration-period/2;
+    reach=Math.min(1,period/(preview?60:90));
+  }
+  const phase=tau*elapsed/period;
+  const a=phase-.055*Math.sin(2*phase);
   const s=Math.sin(a),z=Math.cos(a),depth=(1+z)/2;
-  const scale=.21+.94*depth;
-  const radius=34+42*depth;
-  const dx=radius*z-21*s*s-5*s,dy=-60*s;
+  const edge=trip?clamp(Math.min(trip.period-trip.age,trip.age-trip.duration)/5):1;
+  const scale=(.21+.94*depth)*reach*edge*edge*(3-2*edge);
+  const radius=(34+42*depth)*reach;
+  const dx=radius*z-reach*(21*s*s+5*s),dy=-60*s*reach;
   const length=Math.hypot(dx,dy);
-  return {x:306+10*depth+radius*s,y:301+17*depth,scale,
+  return {x:306+10*depth*reach+radius*s,y:301+17*depth*reach,scale,
     forward:dx/length,toward:dy/length};
 }
-function rowboat(c,t,preview,atlas,aspect){
+function rowboat(c,t,preview,atlas,aspect,card){
   if(!atlas.naturalWidth)return;
-  const {x,y,scale,forward,toward}=boatPose(t,preview);
-  c.save();clipLake(c,false);
-  for(const side of [-1,1]){
-    c.beginPath();
-    for(let i=0;i<=12;i++){
-      const b=boatPose(t-(preview?1:3)*(.5+i*.08),preview);
-      const spread=side*b.scale*(3+i*1.1);
-      c.lineTo(b.x-b.toward*spread,b.y+b.forward*spread*.22);
+  const {x,y,scale,forward,toward}=boatPose(t,preview,card);
+  if(scale<.003)return;
+  // A pair of small eddies left behind by the oars instead of a motor wake.
+  const strokeTime=3.6;
+  if(card){
+    c.save();clipLake(c,false);
+    for(let i=0;i<2;i++){
+      const age=wrap(t,strokeTime)+i*strokeTime;
+      const b=boatPose(t-age,preview,card);
+      if(b.scale<.003)continue;
+      for(const side of [-1,1]){
+        waveRing(c,b.x-side*17*b.toward*b.scale,b.y+side*2.7*b.forward*b.scale,
+          (1+age*1.45)*b.scale,.32*(1-age/(2*strokeTime))**2*card.light.ambient,.19);
+      }
     }
-    c.lineWidth=.8*scale;c.strokeStyle='#d9f4ff85';c.stroke();
+    c.restore();
   }
-  c.restore();
-  c.save();c.translate(x,y+scale*.42*Math.sin(t*2));c.scale(scale,scale);
+  c.save();c.translate(x,y+scale*.23*Math.sin(t*1.65));c.scale(scale,scale);
   // Select photographed headings by the tangent of the course. Keep the
   // broadside, three-quarter and end views anchored to one waterline.
   const angle=Math.atan2(Math.abs(toward),Math.abs(forward));
   const views=toward>0?[[48,0,1164,353],[15,378,573,404],[72,801,474,437]]:
     [[48,0,1164,353],[648,395,592,377],[698,801,478,430]];
   const height=16.2+3.4*toward*toward;
-  const phase=t*2.45,k=atlas.naturalWidth/1254;
+  const phase=t*tau/strokeTime,k=atlas.naturalWidth/1254;
   const direction=forward<0?-1:1;
   const oar=side=>{
     const sweep=13*Math.sin(phase);
@@ -440,8 +475,8 @@ function sceneEffects(c,w,h,card,layer){
       if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
-        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'),620*h/(365*w));
-        if(enabled(card,'fish'))splash(c,t,preview,boating,card);
+        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'),620*h/(365*w),card);
+        if(card.swim==null&&enabled(card,'fish'))splash(c,t,preview,boating,card);
       }
     }
   }
