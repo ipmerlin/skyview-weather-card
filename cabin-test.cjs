@@ -1,5 +1,16 @@
 const {chromium}=require('playwright'),assert=require('node:assert');
 const surface=require('node:vm').runInNewContext(require('fs').readFileSync('src/surface.js','utf8')+'\nsurfaceAt',{clamp:n=>Math.min(1,Math.max(0,n))});
+const heat=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+'\nchimneyActive');
+const smokeAt=(season,temperature,heating=null)=>heat({season,surface:{temperature},cabin:{heating}});
+for(const season of ['spring','autumn','winter']){
+  assert(smokeAt(season,-16));
+  assert(smokeAt(season,10));
+  assert(!smokeAt(season,10.1));
+  assert(!smokeAt(season,NaN));
+  assert(!smokeAt(season,-16,false));
+}
+assert(!smokeAt('summer',5));
+assert(smokeAt('summer',25,true));
 // Full moon only lights the scene above the horizon and through clear sky.
 const lighting=require('node:vm').runInNewContext(require('fs').readFileSync('src/light.js','utf8')+'\nlighting',
   {tau:2*Math.PI,clamp:n=>Math.min(1,Math.max(0,n))});

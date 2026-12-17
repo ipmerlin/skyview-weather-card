@@ -570,36 +570,58 @@ function prepareFir(land,w,h,card){
   const src=land.canvas,offset=src.cropTop||0,sx=src.width/620,sy=(src.height+offset)/365;
   land.save();land.scale(w/620,h/365);
   const patch=card.buffers.slope??=document.createElement('canvas');
-  patch.width=Math.ceil(82*sx);patch.height=Math.ceil(184*sy);
+  // The original crown extends to x=97 and its trunk reaches the shrubs.
+  // Read only clean terrain. The skyline meets the original at x=106.
+  patch.width=Math.ceil(106*sx);patch.height=Math.ceil(201*sy);
   const b=patch.getContext('2d');
-  b.scale(patch.width/82,patch.height/184);
-  // Mirror at the exact join, keeping ridge positions at native height.
-  // Stretch only the forest below the skyline down to the bank.
-  b.save();b.translate(82,0);b.scale(-1,1);
-  b.drawImage(src,82*sx,150*sy-offset,82*sx,66*sy,0,0,82,66);
-  b.drawImage(src,82*sx,216*sy-offset,82*sx,73*sy,0,66,82,105);
+  b.scale(patch.width/106,patch.height/201);b.translate(0,-125);
+  b.save();b.translate(106,0);b.transform(-1,-.28,0,1,0,0);
+  b.drawImage(src,106*sx,125*sy-offset,106*sx,155*sy,0,125,106,155);
   b.restore();
-  // Blend both the treeline and the ground into the original plate.
+  // Blend into an upright stand of trees below the ridge. Do not shear
+  // trunks or expose any part of the old tree when the crown bends.
   b.globalCompositeOperation='destination-in';
-  const base=b.createLinearGradient(0,132,0,171);
+  const ridge=b.createLinearGradient(0,218,0,244);
+  ridge.addColorStop(0,'black');ridge.addColorStop(1,'transparent');
+  b.fillStyle=ridge;b.fillRect(0,125,106,201);
+  b.globalCompositeOperation='destination-over';
+  b.save();b.beginPath();b.rect(0,218,106,108);b.clip();
+  b.translate(106,0);b.scale(-1,1);
+  b.drawImage(src,106*sx,225*sy-offset,106*sx,64*sy,0,218,106,108);
+  b.restore();
+  b.globalCompositeOperation='destination-in';
+  const base=b.createLinearGradient(0,303,5,320);
   base.addColorStop(0,'black');base.addColorStop(1,'transparent');
-  b.fillStyle=base;b.fillRect(0,0,82,184);
+  b.fillStyle=base;b.fillRect(0,125,106,201);
+  // Taper around the near bank, retaining the original rocks and shrubs.
   b.globalCompositeOperation='destination-out';
-  const edge=b.createLinearGradient(64,0,82,0);
+  const edge=b.createLinearGradient(85,218,106,218);
   edge.addColorStop(0,'transparent');edge.addColorStop(1,'black');
-  b.fillStyle=edge;b.fillRect(0,68,82,116);
-  land.clearRect(0,110,82,108);
-  land.drawImage(patch,0,150,82,184);
+  b.fillStyle=edge;b.fillRect(0,207,106,119);
+  // Continue the shrubs across the short exposed stump at the left edge.
+  b.globalCompositeOperation='destination-over';
+  b.save();b.translate(25,0);b.scale(-1,1);
+  b.drawImage(src,25*sx,290*sy-offset,25*sx,36*sy,0,290,25,36);
+  b.restore();
+  b.globalCompositeOperation='destination-in';
+  const foot=b.createLinearGradient(0,316,0,326);
+  foot.addColorStop(0,'black');foot.addColorStop(1,'transparent');
+  b.fillStyle=foot;b.fillRect(0,125,106,201);
+  land.clearRect(0,110,106,95);
+  land.drawImage(patch,0,125,106,201);
   const g=treeGroups[0],canvas=card.buffers.pine0??=document.createElement('canvas');
   canvas.width=Math.ceil(g.end*sx);canvas.height=Math.ceil((g.root-g.top)*sy);
   const a=canvas.getContext('2d');
   a.scale(canvas.width/g.end,canvas.height/(g.root-g.top));
   const size=img.naturalWidth;
-  a.drawImage(img,0,0,size/2,size,0,9,100,191);
+  // Register the trunks at x=55 and cross-fade premultiplied colours.
   const snow=card.surface.snow;
+  a.globalAlpha=1-snow;
+  a.drawImage(img,0,0,size/2,size,0,9,100,191);
   if(snow>0){
     a.globalAlpha=snow;
-    a.drawImage(img,size/2,0,size/2,size,5,9,100,191);
+    a.globalCompositeOperation='lighter';
+    a.drawImage(img,size/2,0,size/2,size,9,9,100,191);
   }
   a.globalCompositeOperation='destination-in';
   a.globalAlpha=1;
@@ -1791,14 +1813,33 @@ function skaters(c,t,atlas){
     c.restore();
   }
 }
-function chimney(c,t,wind,ambient){
+function chimneyActive(card){
+  // surface.temperature is already in Celsius, including Fahrenheit sources.
+  if(card.cabin.heating!=null)return card.cabin.heating;
+  const temp=card.surface.temperature;
+  return ['winter','spring','autumn'].includes(card.season)&&Number.isFinite(temp)&&temp<=10;
+}
+// Keep the column anchored to the flue and move the density along it.
+function chimney(c,t,wind,ambient,snow){
   c.save();
-  for(let i=0;i<19;i++){
-    const u=wrap(t*.22+i/19,1);
-    const x=515+wind*4*u**1.4+u*5*Math.sin(t*.8-u*5);
+  const drift=29*Math.tanh(wind/10),color=ambient<.5?'#bbcde3':'#f6fbff';
+  // A soft shaded edge separates the lit plume from snowy slopes.
+  // Fade the added contrast out at dusk or when the slope is bare.
+  // Preserve a faint blue-grey plume even on a moonless, overcast night.
+  const exposure=ambient+.24*clamp(1-ambient/.48);
+  const contrast=clamp(snow*1.5)*clamp((ambient-.42)/.43);
+  for(let i=0;i<36;i++){
+    const u=i/35,phase=.56*t-6*u;
+    const x=515+drift*u*u+u*(2.1*Math.sin(phase)+.8*Math.sin(phase*1.6));
+    const radius=(1.65+8*u**1.25)*(1+.18*contrast);
+    const density=exposure*(1-u)**(1.35-.26*contrast)*(.88+.12*Math.cos(phase*2));
     const y=228-33*u;
-    c.globalAlpha=.24*ambient*(1-u);
-    flare(c,x,y,2+11*u,ambient<.5?'#bbcde3':'#f6fbff');
+    if(contrast>0){
+      c.globalAlpha=.105*contrast*density;
+      flare(c,x+radius*.59,y,radius*1.24,'#303e51');
+    }
+    c.globalAlpha=(.175+.185*contrast)*density;
+    flare(c,x,y,radius,color);
   }
   c.restore();
 }
@@ -1809,7 +1850,7 @@ function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
   if(unavailable||card.cfg.effects===false){
     if(layer==='lake'&&card.cfg.show_smoke!==false&&card.cabin.heating===true){
-      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,card.light.ambient);c.restore();
+      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,card.light.ambient,card.surface.snow);c.restore();
     }
     return;
   }
@@ -1839,7 +1880,7 @@ function sceneEffects(c,w,h,card,layer){
     const visit=winter&&enabled(card,'wildlife')?wildlifeVisit(card):null;
     if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);
     if(visit)winterWildlife(c,card,visit);
-    if(enabled(card,'smoke')&&(card.cabin.heating??(winter&&!card.model.storm)))chimney(c,t,wind,card.light.ambient);
+    if(enabled(card,'smoke')&&chimneyActive(card))chimney(c,t,wind,card.light.ambient,card.surface.snow);
     if(calm&&elev>0){
       c.globalAlpha=card.light.ambient;
       if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));

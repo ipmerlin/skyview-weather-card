@@ -525,14 +525,33 @@ function skaters(c,t,atlas){
     c.restore();
   }
 }
-function chimney(c,t,wind,ambient){
+function chimneyActive(card){
+  // surface.temperature is already in Celsius, including Fahrenheit sources.
+  if(card.cabin.heating!=null)return card.cabin.heating;
+  const temp=card.surface.temperature;
+  return ['winter','spring','autumn'].includes(card.season)&&Number.isFinite(temp)&&temp<=10;
+}
+// Keep the column anchored to the flue and move the density along it.
+function chimney(c,t,wind,ambient,snow){
   c.save();
-  for(let i=0;i<19;i++){
-    const u=wrap(t*.22+i/19,1);
-    const x=515+wind*4*u**1.4+u*5*Math.sin(t*.8-u*5);
+  const drift=29*Math.tanh(wind/10),color=ambient<.5?'#bbcde3':'#f6fbff';
+  // A soft shaded edge separates the lit plume from snowy slopes.
+  // Fade the added contrast out at dusk or when the slope is bare.
+  // Preserve a faint blue-grey plume even on a moonless, overcast night.
+  const exposure=ambient+.24*clamp(1-ambient/.48);
+  const contrast=clamp(snow*1.5)*clamp((ambient-.42)/.43);
+  for(let i=0;i<36;i++){
+    const u=i/35,phase=.56*t-6*u;
+    const x=515+drift*u*u+u*(2.1*Math.sin(phase)+.8*Math.sin(phase*1.6));
+    const radius=(1.65+8*u**1.25)*(1+.18*contrast);
+    const density=exposure*(1-u)**(1.35-.26*contrast)*(.88+.12*Math.cos(phase*2));
     const y=228-33*u;
-    c.globalAlpha=.24*ambient*(1-u);
-    flare(c,x,y,2+11*u,ambient<.5?'#bbcde3':'#f6fbff');
+    if(contrast>0){
+      c.globalAlpha=.105*contrast*density;
+      flare(c,x+radius*.59,y,radius*1.24,'#303e51');
+    }
+    c.globalAlpha=(.175+.185*contrast)*density;
+    flare(c,x,y,radius,color);
   }
   c.restore();
 }
@@ -543,7 +562,7 @@ function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
   if(unavailable||card.cfg.effects===false){
     if(layer==='lake'&&card.cfg.show_smoke!==false&&card.cabin.heating===true){
-      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,card.light.ambient);c.restore();
+      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,card.light.ambient,card.surface.snow);c.restore();
     }
     return;
   }
@@ -573,7 +592,7 @@ function sceneEffects(c,w,h,card,layer){
     const visit=winter&&enabled(card,'wildlife')?wildlifeVisit(card):null;
     if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);
     if(visit)winterWildlife(c,card,visit);
-    if(enabled(card,'smoke')&&(card.cabin.heating??(winter&&!card.model.storm)))chimney(c,t,wind,card.light.ambient);
+    if(enabled(card,'smoke')&&chimneyActive(card))chimney(c,t,wind,card.light.ambient,card.surface.snow);
     if(calm&&elev>0){
       c.globalAlpha=card.light.ambient;
       if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));
