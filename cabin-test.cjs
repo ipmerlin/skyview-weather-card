@@ -18,6 +18,31 @@ const boatCtx=new Proxy({drawImage(img,x,y,w,h,dx,dy,dw,dh){
 }},{get:(target,key)=>target[key]??(()=>{})});
 for(let i=0;i<240;i++)rowboat(boatCtx,i/10,true,{naturalWidth:1254},aspect);
 assert.equal(headings.size,5);
+// The root stays planted, wind reversal is continuous, and the elastic
+// response after a gust depends on time rather than frame count.
+const trees=require('node:vm').runInNewContext(require('fs').readFileSync('src/trees.js','utf8')+
+  '\n({treeBend,treeGroups,treeMotion})',{enabled:()=>true,clamp:n=>Math.min(1,Math.max(0,n))});
+const pine=trees.treeGroups[0];
+function bendAt(time,wind,tree){
+  tree.t=time;tree.model.wind=wind;
+  const motion=trees.treeMotion(tree);
+  if(!motion)return 0;
+  const bend=trees.treeBend(pine,motion);
+  assert.equal(bend(pine.root),0);
+  assert(Math.abs(bend(pine.root-20))<.1);
+  return bend(pine.tip);
+}
+for(const fps of [24,60]){
+  const tree={cfg:{},model:{},surface:{snow:0},motion:{matches:false}};
+  const tips=[];
+  for(let i=0;i<12*fps;i++)tips.push(bendAt(i/fps,18,tree));
+  assert(Math.min(...tips)>0&&Math.max(...tips)-Math.min(...tips)<6);
+  assert(Math.abs(bendAt(12,-18,tree)-tips.at(-1))<.2);
+  assert(bendAt(16,-18,tree)<-10);
+  assert(bendAt(17,0,tree)<-10);
+  assert(Math.abs(bendAt(20,0,tree))<.5);
+  assert.equal(bendAt(23,0,tree),0);
+}
 const first=surface(null,0,false,-4,.16);
 const holiday=require('node:vm').runInNewContext(require('fs').readFileSync('src/weather-fx.js','utf8')+'\nisHoliday');
 for(const [date,expected] of [

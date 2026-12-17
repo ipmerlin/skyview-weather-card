@@ -172,7 +172,7 @@ for(const width of [320,720]){
     assert.equal(await current.evaluate(e=>Math.abs(e.model.wind)),speed);
     const tree=await current.evaluate(e=>{
       const old=e.t,offsets=[];
-      for(const t of [0,1.5,3,4.5,6]){
+      for(let t=0;t<=6;t+=.25){
         e.t=t;e.draw();
         offsets.push([e.firBend?.(207)??0,e.firBend?.(274)??0]);
       }

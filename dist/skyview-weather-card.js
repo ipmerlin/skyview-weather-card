@@ -480,25 +480,71 @@ function treeMotion(card){
   const {wind,gust,unavailable}=card.model;
   if(!enabled(card,'trees')||unavailable||card.motion.matches||card.cfg.animate===false)return null;
   const speed=Math.abs(wind),peak=Math.max(speed,gust||0);
-  if(!peak)return null;
-  return {speed,peak,dir:Math.sign(wind)||1,t:card.t};
+  const dir=Math.sign(wind)||1,t=card.t;
+  // Ease real sensor changes, including reversals. Demo sliders and a
+  // restored timeline should immediately show the selected wind.
+  const history=card.treeWind??=[];
+  const last=history.at(-1);
+  const changed=!last||last.speed!==speed||last.peak!==peak||last.dir!==dir;
+  if(last?.t>t||(card.isPreview&&changed))history.length=0;
+  if(!history.length||changed){
+    history.push({speed,peak,dir,t});
+  }
+  // Keep the response window plus the lifetime of detached branch snow.
+  while(history.length>16||history.length>1&&history[1].t<t-8)history.shift();
+  if(!peak&&(history.length===1||t-history.at(-1).t>5))return null;
+  return {speed,peak,dir,t,snow:card.surface.snow,history};
 }
-// Loaded cantilever: zero displacement and slope at the ground. A travelling
-// gust and the slower return of the crown are shared by neighbouring trees.
+// Interpolate irregular wind samples with zero velocity at the knots.
+function windSample(i){
+  const x=Math.sin(127.1*i+39.7)*43758.5453;
+  return x-Math.floor(x);
+}
+function windNoise(t){
+  const n=Math.floor(t),u=t-n;
+  const a=windSample(n);
+  return a+(windSample(n+1)-a)*u*u*(3-2*u);
+}
+// The wind acts on the crown. A damped spring filters the changing load.
+// Sample its impulse response over the recent past instead of integrating
+// per frame: the same time gives the same bend at any refresh rate.
 function treeBend(group,motion){
-  const {speed,peak,dir,t}=motion;
-  const phase=group.phase,clock=t-dir*group.x/300;
-  const pulse=Math.pow(.5+.5*Math.sin(clock*1.18+.48*Math.sin(clock*1.9)),3);
-  const local=speed+(peak-speed)*pulse;
-  const load=clamp(local/20);
-  const sway=Math.sin(t*2.15+phase+.38*Math.sin(clock*1.1))+.36*Math.sin(t*3.47+phase);
-  const lean=dir*(.019*load+.136*load*load)*(.79+.41*pulse);
-  const wave=(.012*Math.sqrt(load)+.021*load)*sway;
-  const height=group.root-group.tip;
+  const {t,snow=0,history}=motion;
+  const height=group.root-group.tip,phase=group.phase;
+  const omega=(height>100?3.5:4.7)/(1+.22*snow);
+  const damping=.64+.09*snow,decay=omega*damping;
+  const freq=omega*Math.sqrt(1-damping*damping);
+  const load=(wind,time)=>{
+    if(!wind.peak)return 0;
+    const clock=time-wind.dir*group.x/300;
+    const gust=windNoise(clock*.38);
+    const speed=wind.speed*(.89+.19*gust)+(wind.peak-wind.speed)*gust**3;
+    const pressure=speed*speed;
+    return wind.dir*.184*pressure/(410+pressure);
+  };
+  let force=0,total=0;
+  for(let i=0;i<32;i++){
+    const lag=(i+.5)/8,time=t-lag;
+    const weight=Math.exp(-decay*lag)*Math.sin(freq*lag);
+    let wind=motion,previous;
+    if(history){
+      let index=history.length-1;
+      while(index>0&&time<history[index].t)index--;
+      wind=history[index];previous=history[index-1];
+    }
+    let pressure=load(wind,time);
+    if(previous&&time-wind.t<.8){
+      const u=(time-wind.t)/.8,prior=load(previous,time);
+      pressure=prior+(pressure-prior)*u*u*(3-2*u);
+    }
+    force+=weight*pressure;total+=weight;
+  }
+  const lean=force/total;
+  const crown=windNoise(t*1.12+phase)*.006*Math.tanh(lean/.0012)/(1+snow);
   return y=>{
     const f=clamp((group.root-y)/height);
-    const branch=.006*Math.sqrt(load)*Math.sin(t*4.3+phase+f*10);
-    return height*group.flex*f*f*(3-f)*.5*(lean+wave+branch);
+    // Stiff lower trunk, progressively more flexible leader and twigs.
+    return height*group.flex*f*f*f*(lean+crown*f*f);
   };
 }
 // Replace the cropped pine with a separate cutout. Fill the narrow gap
