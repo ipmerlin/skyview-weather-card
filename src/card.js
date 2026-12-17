@@ -407,8 +407,8 @@ class Skyview extends HTMLElement {
       if(enabled(this,'trees'))vegetation(c,w,h,this);
     }
     if(this.festive)holidayTree(c,w,h,this);
-    if(enabled(this,'waves'))ripples(c,w,h,this,land);
-    lightPath(c,w,h,this.light,this);
+    const waves=enabled(this,'waves')?ripples(c,w,h,this,land):0;
+    if(waves<1)lightPath(c,w,h,this.light,this,1-waves);
     sceneEffects(c,w,h,this,'lake');
     if(this.cabin.present){c.save();c.scale(w/620,h/365);arrival(c,this);c.restore()}
     shoreDetails(c,w,h,this);

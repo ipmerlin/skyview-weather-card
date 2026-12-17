@@ -121,58 +121,124 @@ function clipLake(c,ice){
   // Inside the rocks, including the low outcrop in the left foreground.
   c.beginPath();c.moveTo(149,312);
   for(const [x,y] of [[180,306],[278,302],[371,302],[383,305],[409,308],[620,311],
-    [620,366],[251,366],[251,341],[231,334],[211,331],[200,330],[187,333],[177,326],[146,319]])c.lineTo(x,y);
+    [620,366],[174,366],[186,352],[198,356],[233,353],[251,346],[251,341],[231,334],[211,331],[200,330],[187,333],[177,326],[146,319]])c.lineTo(x,y);
   c.closePath();c.clip();
   if(ice>0){c.beginPath();openChannel(c,ice);c.clip()}
 }
-function ripples(c,w,h,card,land){
-  const {wind,unavailable,elev}=card.model;
-  if(unavailable||!wind||card.surface.ice>=1||card.cfg.effects===false)return;
-  const speed=Math.min(22,Math.abs(wind)),power=1-Math.exp(-speed/5);
-  const time=card.t*(.72+speed*.23),dir=Math.sign(wind);
-  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
-  // Sample the cached lake in thin strips. Near ripples displace the reflected
-  // cabin and mountains more than distant ones at the waterline.
-  c.globalAlpha=.88*power;
-  const step=365/Math.min(land.height,300);
-  for(let y=301;y<365;y+=step){
-    const depth=(y-300)/65;
-    const phase=y*(3.25-.0036*y);
-    const offset=Math.sin(phase+time*2.2)+.55*Math.cos(y*.68-time*1.6)+.28*Math.sin(y*2.8+time);
-    const dx=dir*offset*(.45+depth*4.4)*power;
-    const dy=(.25+depth*1.6)*Math.sin(phase*.84+time*2)*power;
-    c.drawImage(land,0,(y+dy)*land.height/365,land.width,step*land.height/365,
-      dx,y,620,step+.35);
+// A periodic patch of short, directional waves. Interference breaks up
+// long crests. Build it once and sample at several scales and velocities.
+let waveTile;
+function waveSpectrum(){
+  if(waveTile)return waveTile;
+  const tile=waveTile=new Float32Array(256*256);
+  for(let n=0;n<28;n++){
+    const kx=1+(n*n*17+3*n)%11,ky=(n%4?-1:1)*(8+(n*13+n*n*5)%21);
+    const step=tau*kx/256,phase=n*n*2.39;
+    const row=new Float32Array(256);
+    for(let i=0;i<256;i++)row[i]=Math.sin(i*step+phase)*.24;
+    // Shift one period in texture space by the wave's vertical phase.
+    const cos=new Float32Array(256);
+    for(let i=0;i<256;i++)cos[i]=Math.cos(i*step+phase)*.24;
+    for(let j=0;j<256;j++){
+      const a=Math.cos(j*tau*ky/256),b=Math.sin(j*tau*ky/256);
+      for(let i=0;i<256;i++)tile[j*256+i]+=a*row[i]+b*cos[i];
+    }
   }
-  const fleck=waterSpark(card,'#d0edff');
-  for(let i=0;i<35+power*100;i++){
-    const [u,v,z]=card.points[i],depth=.25+v;
-    const phase=i*21+time*(1.15+1.7*z);
-    const x=wrap(620*u+dir*time*depth*(4+z*5),620);
-    const y=303+v*62+Math.sin(phase)*power*depth;
-    const length=(2+z*9)*depth*(.8+power*.6);
-    c.globalAlpha=card.light.ambient*power*(.23+.22*Math.sin(phase));
-    c.drawImage(fleck,x-length,y,length*2,1.8*depth);
-  }
-  c.restore();
+  return tile;
 }
-function water(c,t,wind,card){
-  const {points,light:{ambient}}=card;
-  const strength=clamp((Math.abs(wind)-3)/8);
-  if(!strength)return;
-  const foam=waterSpark(card,'#d7efff'),shadow=waterSpark(card,'#0d2135');
-  c.save();
-  clipLake(c,false);
-  for(let i=0;i<40+strength*108;i++){
-    const [u,v,z]=points[i],depth=.35+v;
-    const phase=t*(1.3+2*z)+i;
-    const x=wrap(620*u+t*wind*depth*2,620),y=305+57*v+Math.sin(phase)*strength*depth;
-    const length=(5+15*z)*depth,crest=(.45+strength*1.6)*depth;
-    c.globalAlpha=ambient*strength*(.31+.3*Math.sin(phase));
-    c.drawImage(shadow,x-length,y,2*length,crest*2.7);
-    c.drawImage(foam,x-length*.7,y-crest,length*1.3,crest*1.6);
+function waveAt(tile,x,y){
+  const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;
+  const left=i&255,right=(i+1)&255,top=(j&255)<<8,bottom=((j+1)&255)<<8;
+  return (tile[top+left]*(1-u)+tile[top+right]*u)*(1-v)
+    +(tile[bottom+left]*(1-u)+tile[bottom+right]*u)*v;
+}
+// Read only the lake, once per landscape change. Use its alpha as a
+// shoreline mask so displaced reflections cannot sample the rocks or ice.
+function lakeBuffer(card,land,width){
+  const height=Math.round(width*65/480);
+  const canvas=card.buffers.water??=document.createElement('canvas');
+  canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.save();ctx.scale(width/480,height/65);ctx.translate(-140,-300);
+  clipLake(ctx,card.surface.ice);
+  ctx.drawImage(land,0,0,620,365);ctx.restore();
+  const base=ctx.getImageData(0,0,width,height).data;
+  // Soften the transition to sheltered water close to the shore. Only
+  // fade inside the mask, never extend the water onto land.
+  const frame=ctx.createImageData(width,height),edge=new Uint8Array(width*height);
+  const reach=Math.ceil(width/50);
+  for(let j=0;j<height;j++)for(let i=0;i<width;i++){
+    const p=j*width+i;
+    if(!base[4*p+3])continue;
+    let d=1;
+    while(d<reach&&i>=d&&j>=Math.ceil(d/2)&&base[4*(p-d)+3]&&
+      (i+d>=width||base[4*(p+d)+3])&&base[4*(p-Math.ceil(d/2)*width)+3])d++;
+    edge[p]=base[4*p+3]*d/reach;
   }
-  c.restore();
+  return {canvas,ctx,base,frame,width,height,edge};
+}
+function ripples(c,w,h,card,land){
+  const {wind,gust,unavailable}=card.model;
+  if(unavailable||(!wind&&!gust)||card.surface.ice>=1||!card.pic.naturalWidth)return 0;
+  const width=card.cfg.eco?416:Math.min(896,Math.max(384,Math.round(c.getTransform().a*w*480/620)));
+  if(card.layers.water?.width!==width)card.layers.water=lakeBuffer(card,land,width);
+  const {canvas,ctx,base,frame,height,edge}=card.layers.water;
+  const tile=waveSpectrum(),out=frame.data,t=card.t;
+  const speed=Math.min(24,Math.abs(wind)),dir=Math.sign(wind)||1;
+  const pulse=(.5+.5*Math.sin(t*1.18+.48*Math.sin(t*1.9)))**3;
+  const local=speed+Math.max(0,Math.min(24,gust||0)-speed)*pulse;
+  const power=1-Math.exp(-local/6),breaking=clamp((local-8)/10);
+  // Integrate travel so weather updates do not jump to a different phase.
+  const dt=Math.max(0,Math.min(.15,t-(card.waveTime??t)));
+  card.waveTime=t;
+  const travel=card.waveTravel=(card.waveTravel??0)+dir*dt*(3+1.6*speed);
+  const {ambient,direct,moonlight,sun,moon,warm}=card.light;
+  const solar=direct>.48*moonlight,shine=solar?direct:.48*moonlight;
+  const center=(solar?sun:moon).x/w*620-140;
+  const red=solar?255:154,green=solar?246-73*warm:203,blue=solar?208-129*warm:255;
+  const dx=480/width;
+  const opacity=Math.min(1,power*2.7);
+  for(let j=0;j<height;j++){
+    const depth=j/height,scale=.35+.95*depth;
+    const y=70*Math.log(scale),strength=power*(.35+.65*depth);
+    const spread=(9+32*depth)*(1+power);
+    const weight=.52+.48*power;
+    for(let i=0;i<width;i++){
+      const p=4*(j*width+i);
+      if(!base[p+3])continue;
+      const x=i*dx;
+      const bend=waveAt(tile,x*.21-travel*.28,y*.81+t*.7);
+      const swell=waveAt(tile,x*.82-travel,y*2.3+t*2+bend*1.7);
+      const chop=waveAt(tile,x*1.83-travel*1.46,3.98*y-t*3.1+37+swell*1.65);
+      const fine=waveAt(tile,x*3.9-travel*2.15,7.3*y+t*4.3+2*chop);
+      const slope=(swell*weight+.63*chop+.33*fine);
+      // Interpolate between texels so subpixel motion is continuous even
+      // along narrow reflections such as the cabin windows.
+      const sx=i+(swell-chop)*strength*3/dx,sy=j+slope*strength*1.65/dx;
+      const ix=Math.floor(sx),iy=Math.floor(sy),u=sx-ix,v=sy-iy;
+      let q=(iy*width+ix)*4,r=q+4*width;
+      if(ix<0||ix>=width-1||iy<0||iy>=height-1||
+        Math.min(base[q+3],base[q+7],base[r+3],base[r+7])<252){
+        q=r=p;
+      }
+      const face=1+strength*.19*slope;
+      const crest=Math.max(0,slope-1.52);
+      const foam=ambient*breaking*Math.min(125,crest*crest*82);
+      const sky=ambient*strength*Math.max(0,slope)*22+foam;
+      const off=(x-center)/spread;
+      const highlight=shine*Math.max(0,1-off*off)*Math.min(.94,.057+Math.max(0,slope-.56-off*off)**3*.29);
+      const a=(1-u)*(1-v)*face,b=u*(1-v)*face,f=(1-u)*v*face,g=u*v*face;
+      const next=q===p&&r===p?0:4;
+      out[p]=base[q]*a+base[q+next]*b+base[r]*f+base[r+next]*g+sky*.77+highlight*red;
+      out[p+1]=base[q+1]*a+base[q+next+1]*b+base[r+1]*f+base[r+next+1]*g+sky*.9+highlight*green;
+      out[p+2]=base[q+2]*a+base[q+next+2]*b+base[r+2]*f+base[r+next+2]*g+sky+highlight*blue;
+      out[p+3]=edge[j*width+i]*opacity;
+    }
+  }
+  ctx.putImageData(frame,0,0);
+  c.save();c.scale(w/620,h/365);clipLake(c,card.surface.ice);
+  c.drawImage(canvas,140,300,480,65);c.restore();
+  return opacity;
 }
 function splash(c,t,preview,summer,card){
   const period=preview?7:eventInterval(card,'fish'),age=wrap(t-2,period);
@@ -364,7 +430,6 @@ function sceneEffects(c,w,h,card,layer){
     if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);
     if(visit)winterWildlife(c,card,visit);
     if(enabled(card,'smoke')&&(card.cabin.heating??(winter&&!card.model.storm)))chimney(c,t,wind,card.light.ambient);
-    if(enabled(card,'waves')&&!winter&&!card.surface.ice)water(c,t,wind,card);
     if(calm&&elev>0){
       c.globalAlpha=card.light.ambient;
       if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));

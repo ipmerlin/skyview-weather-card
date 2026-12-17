@@ -83,17 +83,17 @@ function waterSpark(card,color){
   a.fillStyle=g;a.fillRect(0,0,20,20);
   cache.set(color,tile);return tile;
 }
-function lightPath(c,w,h,light,card){
+function lightPath(c,w,h,light,card,opacity){
   const {direct,moonlight,sun,moon,warm}=light;
   const solar=direct>.48*moonlight;
-  const strength=solar?direct:.48*moonlight;
+  const strength=opacity*(solar?direct:.48*moonlight);
   if(strength<.01||card.surface.ice>=1)return;
   const x=(solar?sun:moon).x/w*620;
   c.save();c.scale(w/620,h/365);
   clipLake(c,card.surface.ice);c.globalCompositeOperation='screen';
   const color=solar?rgb(mix([255,246,211],[255,166,71],warm)):'#b4ddff';
   const breeze=clamp(Math.abs(card.model.wind)/12);
-  const t=card.t*(.48+breeze*1.9),spark=waterSpark(card,color);
+  const t=card.t*breeze*1.9,spark=waterSpark(card,color);
   c.globalAlpha=.19*strength;
   c.drawImage(spark,x-38-50*breeze,265,76+100*breeze,153);
   for(let i=0;i<185;i++){
