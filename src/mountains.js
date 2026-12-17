@@ -13,7 +13,7 @@ function aurora(c,card){
   if(field.width!==960){field.width=960;field.height=384}
   const a=field.getContext('2d');
   a.globalCompositeOperation='copy';
-  a.drawImage(image,0,0,960,384);
+  a.drawImage(skyTexture(card,image,'auroraCutout'),0,0,960,384);
   a.globalCompositeOperation='destination-in';
   const light=a.createLinearGradient(0,0,960,0);
   for(let i=0;i<=24;i++){
@@ -23,7 +23,7 @@ function aurora(c,card){
   }
   a.fillStyle=light;a.fillRect(0,0,960,384);
   c.save();
-  card.auroraStrength=c.globalAlpha=clamp(Math.min(f,1-f)*6)*clamp((-card.model.elev-6)/6)*(1-card.model.cover);
+  card.auroraStrength=c.globalAlpha=clamp(Math.min(f,1-f)*6)*clamp((-card.model.elev-6)/6)*(1-card.model.cover)*card.light.contrast;
   c.globalCompositeOperation='screen';
   c.drawImage(field,-42+18*Math.sin(t*.18),-43,704,282);
   c.restore();

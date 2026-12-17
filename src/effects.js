@@ -14,11 +14,29 @@ function flare(c,x,y,r,color){
   g.addColorStop(0,color);g.addColorStop(1,'#93cbff00');
   disc(c,x,y,r,g);
 }
+// Screen textures have black backgrounds. On a transparent TV plane convert
+// intensity to coverage once so the static sky remains visible underneath.
+function skyTexture(card,img,key){
+  if(!card.tvScale)return img;
+  if(card.buffers[key])return card.buffers[key];
+  const canvas=document.createElement('canvas');
+  canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+  const c=canvas.getContext('2d');
+  c.drawImage(img,0,0);
+  const pixels=c.getImageData(0,0,canvas.width,canvas.height),p=pixels.data;
+  for(let i=0;i<p.length;i+=4){
+    const value=Math.max(p[i],p[i+1],p[i+2]);
+    p[i+3]*=value/255;
+    if(value)for(let j=i;j<i+3;j++)p[j]*=255/value;
+  }
+  c.putImageData(pixels,0,0);
+  return card.buffers[key]=canvas;
+}
 function starlight(c,t,points,preview,card){
   for(let i=0;i<32&&card.cfg?.show_stars!==false;i++){
     const [u,v,z]=points[i],x=u*620,y=v*170;
     const pulse=.5+.5*Math.sin(t*(1+z*2)+i*31);
-    c.globalAlpha=.25+.7*pulse;
+    c.globalAlpha=(.25+.7*pulse)*(card.light?.contrast??1);
     flare(c,x,y,3+4*z,'#b3dcff77');
     disc(c,x,y,.6+.65*z,i%4?'#ebf6ff':'#ffe6c8');
     if(z>.75&&pulse>.7){
@@ -36,14 +54,14 @@ function starlight(c,t,points,preview,card){
     const seed=points[Math.floor(age/period)%points.length][0];
     c.save();
     // Let the entire 190 px comet texture clear both edges at full brightness.
-    c.globalAlpha=comet?1:clamp(Math.min(f,1-f)*4);
+    c.globalAlpha=(card.light?.contrast??1)*(comet?1:clamp(Math.min(f,1-f)*4));
     c.translate(comet?668-852*f:350+230*seed-190*f,comet?23+123*f:4+28*seed+123*f);
     c.rotate(comet?-.143:-.57);
     if(comet){
       const texture=loadPlate(card,'comet');
       if(texture.naturalWidth){
         c.globalCompositeOperation='screen';
-        c.drawImage(texture,-34,-48.5,190,95);
+        c.drawImage(skyTexture(card,texture,'cometCutout'),-34,-48.5,190,95);
         disc(c,0,0,.9,'#eeffff');
       }
       c.restore();continue;
@@ -100,7 +118,11 @@ function birds(c,t,preview,card){
 }
 // Shared shoreline mask for reflections, ripples and whitecaps.
 function clipLake(c,ice){
-  c.beginPath();lakeOutline(c);c.clip();
+  // Inside the rocks, including the low outcrop in the left foreground.
+  c.beginPath();c.moveTo(149,312);
+  for(const [x,y] of [[180,306],[278,302],[371,302],[383,305],[409,308],[620,311],
+    [620,366],[251,366],[251,341],[231,334],[211,331],[200,330],[187,333],[177,326],[146,319]])c.lineTo(x,y);
+  c.closePath();c.clip();
   if(ice>0){c.beginPath();openChannel(c,ice);c.clip()}
 }
 function ripples(c,w,h,card,land){
@@ -112,7 +134,7 @@ function ripples(c,w,h,card,land){
   // Sample the cached lake in thin strips. Near ripples displace the reflected
   // cabin and mountains more than distant ones at the waterline.
   c.globalAlpha=.88*power;
-  const step=365/Math.min(land.height,548);
+  const step=365/Math.min(land.height,300);
   for(let y=301;y<365;y+=step){
     const depth=(y-300)/65;
     const phase=y*(3.25-.0036*y);
@@ -122,33 +144,33 @@ function ripples(c,w,h,card,land){
     c.drawImage(land,0,(y+dy)*land.height/365,land.width,step*land.height/365,
       dx,y,620,step+.35);
   }
-  for(let i=0;i<60+power*220;i++){
+  const fleck=waterSpark(card,'#d0edff');
+  for(let i=0;i<35+power*100;i++){
     const [u,v,z]=card.points[i],depth=.25+v;
     const phase=i*21+time*(1.15+1.7*z);
     const x=wrap(620*u+dir*time*depth*(4+z*5),620);
     const y=303+v*62+Math.sin(phase)*power*depth;
     const length=(2+z*9)*depth*(.8+power*.6);
-    c.globalAlpha=(elev<0?.29:.56)*power*(.52+.48*Math.sin(phase));
-    stroke(c,'#021d32',.65+power*.6,x-length,y+1,x+length,y+1);
-    stroke(c,'#d0edff',.5+power*.6,x-length,y,x+length,y);
+    c.globalAlpha=card.light.ambient*power*(.23+.22*Math.sin(phase));
+    c.drawImage(fleck,x-length,y,length*2,1.8*depth);
   }
   c.restore();
 }
-function water(c,t,wind,points,night){
+function water(c,t,wind,card){
+  const {points,light:{ambient}}=card;
   const strength=clamp((Math.abs(wind)-3)/8);
   if(!strength)return;
+  const foam=waterSpark(card,'#d7efff'),shadow=waterSpark(card,'#0d2135');
   c.save();
   clipLake(c,false);
   for(let i=0;i<40+strength*108;i++){
     const [u,v,z]=points[i],depth=.35+v;
     const phase=t*(1.3+2*z)+i;
     const x=wrap(620*u+t*wind*depth*2,620),y=305+57*v+Math.sin(phase)*strength*depth;
-    const length=(8+23*z)*depth,crest=(.35+strength*1.35)*depth;
-    c.globalAlpha=(night?.32:.8)*strength*.7*(.55+.45*Math.sin(phase));
-    c.beginPath();c.moveTo(x-length,y+1);
-    c.quadraticCurveTo(x,y-crest*2,x+length,y);
-    c.strokeStyle='#132e47';c.lineWidth=crest+1;c.stroke();
-    c.translate(0,-1);c.strokeStyle='#e2f5ff';c.lineWidth=crest*.82;c.stroke();c.translate(0,1);
+    const length=(5+15*z)*depth,crest=(.45+strength*1.6)*depth;
+    c.globalAlpha=ambient*strength*(.31+.3*Math.sin(phase));
+    c.drawImage(shadow,x-length,y,2*length,crest*2.7);
+    c.drawImage(foam,x-length*.7,y-crest,length*1.3,crest*1.6);
   }
   c.restore();
 }
@@ -162,24 +184,53 @@ function splash(c,t,preview,summer,card){
     const path=[0,.6,1.2,1.8,2.3].map(dt=>boatPose(start+dt,preview));
     if(path.some(b=>Math.abs(b.x-x-14)<42+29*b.scale))x=path[2].x<314?392:196;
   }
+  const img=loadPlate(card,'trout');
+  if(!img.naturalWidth)return;
   if(age<.64){
-    const u=age/.64;
-    c.save();c.translate(x+28*u,315-68*u*(1-u));c.rotate(Math.atan2(136*u-68,28));
-    oval(c,0,0,6,2.2,'#203c44');
-    stroke(c,'#b9d1c5',1,-3,1,4,1);
-    stroke(c,'#264859',1.8,-9,-2,-6,0,-9,2);c.restore();
-  }
-  for(const offset of [0,.64]){
-    const a=age-offset;if(a<0||a>1.6)continue;
-    c.save();c.translate(x+(offset?28:0),315);
-    c.globalAlpha=.9*(1-a/1.6);
-    oval(c,0,0,2+19*a,1+3*a,'#d6f4ff',true);
-    if(a<.61)for(let j=-5;j<=5;j++){
-      const y=95*a*a-(38+18*Math.cos(j*7))*a;
-      if(y<0)disc(c,j*5*a,y,.95,'#effcff');
-    }
+    const u=age/.64,k=img.naturalWidth/480;
+    c.save();c.beginPath();c.rect(0,0,620,315.5);c.clip();
+    c.translate(x+28*u,320-80*u*(1-u));c.rotate(Math.atan2(160*u-80,28));
+    c.globalAlpha=card.light.ambient;
+    const pose=Math.sin(u*tau*1.6);
+    // Keep the eye on the trajectory while the tail flexes.
+    const [sx,sy,sw,sh,dy]=pose>.48?[48,0,383,135,-2.6]:
+      pose<-.48?[25,220,418,100,-3]:[30,119,410,98,-2.3];
+    c.translate(-9,dy);c.scale(17/sw,17/sw);
+    // Separate the raised dorsal fin and the curved tail in adjacent poses.
+    c.beginPath();c.moveTo(0,pose>.48?0:20);c.lineTo(112,pose>.48?0:20);
+    c.lineTo(130,0);c.lineTo(sw,0);c.lineTo(sw,pose>.48?111:sh);
+    c.lineTo(112,pose>.48?111:sh);c.lineTo(75,sh);c.lineTo(0,sh);c.clip();
+    c.drawImage(img,sx*k,sy*k,sw*k,sh*k,0,0,sw,sh);
     c.restore();
   }
+  for(const offset of [.04,.59]){
+    const a=age-offset;if(a<0||a>1.7)continue;
+    const cx=x+(offset>.1?26:2),light=card.light.ambient;
+    c.save();clipLake(c,0);
+    for(let i=0;i<3;i++){
+      const f=(a-i*.135)/1.4;
+      if(f>0&&f<1)waveRing(c,cx,315,1+24*Math.sqrt(f),light*(1-f)**2/(1+i*.5),.18);
+    }
+    c.restore();
+    if(a<.58){
+      c.save();c.globalAlpha=light*.8*(1-a/.58);
+      for(let j=0;j<20;j++){
+        const [u,v,z]=card.points[j],y=104*a*a-(19+39*v)*a;
+        if(y<0)disc(c,cx+(u-.5)*53*a,315+y,.23+.48*z,'#c7e4f2');
+      }
+      c.restore();
+    }
+  }
+}
+function waveRing(c,x,y,r,alpha,aspect){
+  // The sky-facing slope catches light, the opposite slope reflects deep water.
+  c.save();c.globalAlpha*=alpha;
+  for(let i=0;i<2;i++){
+    c.beginPath();c.ellipse(x,y+i*.51,r,r*aspect,0,0,tau);
+    c.lineWidth=i?.48:.75;c.strokeStyle=i?'#bbdef1':'#082038';c.stroke();
+  }
+  c.beginPath();c.ellipse(x,y,r,r*aspect,0,.24,1.26);c.strokeStyle='#fff9de';c.stroke();
+  c.restore();
 }
 // A closed course narrows towards the valley. The tangent sets the heading
 // in the water plane, before vertical foreshortening.
@@ -193,7 +244,7 @@ function boatPose(t,preview){
   return {x:306+10*depth+radius*s,y:301+17*depth,scale,
     forward:dx/length,toward:dy/length};
 }
-function rowboat(c,t,preview,atlas){
+function rowboat(c,t,preview,atlas,aspect){
   if(!atlas.naturalWidth)return;
   const {x,y,scale,forward,toward}=boatPose(t,preview);
   c.save();clipLake(c,false);
@@ -213,7 +264,7 @@ function rowboat(c,t,preview,atlas){
   const angle=Math.atan2(Math.abs(toward),Math.abs(forward));
   const views=toward>0?[[48,0,1164,353],[15,378,573,404],[72,801,474,437]]:
     [[48,0,1164,353],[648,395,592,377],[698,801,478,430]];
-  const width=52*Math.hypot(forward,.39*toward),height=16.2+3.4*toward*toward;
+  const height=16.2+3.4*toward*toward;
   const phase=t*2.45,k=atlas.naturalWidth/1254;
   const direction=forward<0?-1:1;
   const oar=side=>{
@@ -229,13 +280,17 @@ function rowboat(c,t,preview,atlas){
     c.save();
     if(reflected){c.scale(1,-.56);c.globalAlpha*=.29}
     oar(-direction);
-    c.save();
-    const view=angle<.4?0:angle<1.17?1:2;
-    // Keep passenger positions stable as the bow crosses the camera axis.
-    c.scale(view===2?1:direction,1);
-    const [sx,sy,sw,sh]=views[view];
-    c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,-width/2,-height,width,height+.3);
-    c.restore();
+    const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
+    const turn=smooth((angle-.32)/.22),bow=smooth((angle-1.04)/.27);
+    for(const [view,weight] of [1-turn,turn-bow,bow].entries()){
+      if(!weight)continue;
+      c.save();c.globalAlpha*=weight;
+      c.scale(view===2?1:direction,1);
+      const [sx,sy,sw,sh]=views[view];
+      const width=height*sw/sh*aspect;
+      c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,-width/2,-height,width,height);
+      c.restore();
+    }
     oar(direction);
     c.restore();
   }
@@ -265,14 +320,14 @@ function skaters(c,t,atlas){
     c.restore();
   }
 }
-function chimney(c,t,wind,night){
+function chimney(c,t,wind,ambient){
   c.save();
   for(let i=0;i<19;i++){
     const u=wrap(t*.22+i/19,1);
     const x=515+wind*4*u**1.4+u*5*Math.sin(t*.8-u*5);
     const y=228-33*u;
-    c.globalAlpha=(night?.14:.24)*(1-u);
-    flare(c,x,y,2+11*u,night?'#bbcde3':'#f6fbff');
+    c.globalAlpha=.24*ambient*(1-u);
+    flare(c,x,y,2+11*u,ambient<.5?'#bbcde3':'#f6fbff');
   }
   c.restore();
 }
@@ -283,7 +338,7 @@ function sceneEffects(c,w,h,card,layer){
   const {kind,elev,wind,cover,unavailable}=card.model;
   if(unavailable||card.cfg.effects===false){
     if(layer==='lake'&&card.cfg.show_smoke!==false&&card.cabin.heating===true){
-      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,elev<0);c.restore();
+      c.save();c.scale(w/620,h/365);chimney(c,card.t,wind,card.light.ambient);c.restore();
     }
     return;
   }
@@ -308,13 +363,14 @@ function sceneEffects(c,w,h,card,layer){
     const visit=winter&&enabled(card,'wildlife')?wildlifeVisit(card):null;
     if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);
     if(visit)winterWildlife(c,card,visit);
-    if(enabled(card,'smoke')&&(card.cabin.heating??(winter&&!card.model.storm)))chimney(c,t,wind,elev<0);
-    if(enabled(card,'waves')&&!winter&&!card.surface.ice)water(c,t,wind,card.points,elev<0);
+    if(enabled(card,'smoke')&&(card.cabin.heating??(winter&&!card.model.storm)))chimney(c,t,wind,card.light.ambient);
+    if(enabled(card,'waves')&&!winter&&!card.surface.ice)water(c,t,wind,card);
     if(calm&&elev>0){
+      c.globalAlpha=card.light.ambient;
       if(winter&&card.surface.ice>.73&&!visit&&enabled(card,'skaters'))skaters(c,t,loadPlate(card,'skate'));
       else if(!winter&&!card.surface.ice){
         const boating=summerVisitors(card)==='boat';
-        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'));
+        if(boating)rowboat(c,t,preview,loadPlate(card,'boat'),620*h/(365*w));
         if(enabled(card,'fish'))splash(c,t,preview,boating,card);
       }
     }

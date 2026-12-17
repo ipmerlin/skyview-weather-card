@@ -75,7 +75,7 @@ function drawSurface(c,w,h,card){
   c.save();c.beginPath();c.rect(0,0,620,365);lakeOutline(c);c.clip('evenodd');
   c.globalAlpha=snow;c.drawImage(frozen,0,0,620,365);c.restore();
   if(ice>0){
-    c.save();clipLake(c,false);
+    c.save();c.beginPath();lakeOutline(c);c.clip();
     c.beginPath();c.rect(0,0,620,365);openChannel(c,ice);c.clip('evenodd');
     c.globalAlpha=clamp(ice*4);c.drawImage(frozen,0,0,620,365);c.restore();
   }

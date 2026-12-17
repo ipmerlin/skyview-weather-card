@@ -60,7 +60,7 @@ function drawAircraft(c,card,flight){
       c.lineTo(-184,dy-1.6);c.lineTo(-184,dy+2.3);c.closePath();c.fill();
     }
   }
-  c.globalAlpha=.22+.76*day;
+  c.globalAlpha=card.light.ambient;
   c.imageSmoothingQuality='high';
   if(helicopter){
     c.drawImage(image,0,700*k,1254*k,473*k,-25,-10,50,18.86);

@@ -19,7 +19,10 @@ function lighting(model,lat,w,h){
   const warm=Math.exp(-((elev-1)**2)/125)*(1-.83*cover);
   const direct=clamp((elev+1)/6)*(1-cover**1.65);
   const moonlight=clamp(moon.alt/9)*clamp(-elev/7)*(1-cover)*Math.sin(Math.PI*p)**2;
-  return {sun,moon,day,warm,direct,moonlight};
+  // Reflected light follows the visible lunar disc, altitude and cloud attenuation.
+  const ambient=clamp(.15+.34*moonlight+.93*day-.085*cover);
+  const contrast=(1-.63*moonlight)*(1-cover*.8);
+  return {sun,moon,day,warm,direct,moonlight,ambient,contrast};
 }
 function shadeTerrain(c,w,h,light){
   const {sun,moon,moonlight,direct,warm}=light;
@@ -69,24 +72,38 @@ function sunbeams(c,w,h,light,cover,t,wind){
   }
   c.restore();
 }
+function waterSpark(card,color){
+  const cache=card.buffers.sparks??=new Map();
+  if(cache.has(color))return cache.get(color);
+  if(cache.size>7)cache.clear();
+  const tile=document.createElement('canvas');tile.width=64;tile.height=20;
+  const a=tile.getContext('2d');a.scale(3.2,1);
+  const g=a.createRadialGradient(10,10,0,10,10,10);
+  g.addColorStop(0,color);g.addColorStop(.22,color);g.addColorStop(1,'transparent');
+  a.fillStyle=g;a.fillRect(0,0,20,20);
+  cache.set(color,tile);return tile;
+}
 function lightPath(c,w,h,light,card){
   const {direct,moonlight,sun,moon,warm}=light;
-  const strength=direct+.94*moonlight;
+  const solar=direct>.48*moonlight;
+  const strength=solar?direct:.48*moonlight;
   if(strength<.01||card.surface.ice>=1)return;
-  const ice=card.surface.ice,x=(direct?sun:moon).x/w*620;
+  const x=(solar?sun:moon).x/w*620;
   c.save();c.scale(w/620,h/365);
-  clipLake(c,ice);c.globalCompositeOperation='screen';
-  const color=direct?rgb(mix([255,244,198],[255,153,53],warm)):'#b4ddff';
-  const pool=c.createRadialGradient(x,310,0,x,310,78);
-  pool.addColorStop(0,color);pool.addColorStop(1,'#00000000');
-  c.globalAlpha=.35*strength;c.fillStyle=pool;c.fillRect(0,297,620,70);
+  clipLake(c,card.surface.ice);c.globalCompositeOperation='screen';
+  const color=solar?rgb(mix([255,246,211],[255,166,71],warm)):'#b4ddff';
   const breeze=clamp(Math.abs(card.model.wind)/12);
-  const t=breeze?card.t*(.25+breeze*2.7):0;
-  for(let i=0;i<106;i++){
+  const t=card.t*(.48+breeze*1.9),spark=waterSpark(card,color);
+  c.globalAlpha=.19*strength;
+  c.drawImage(spark,x-38-50*breeze,265,76+100*breeze,153);
+  for(let i=0;i<185;i++){
     const [u,v,z]=card.points[i],wave=Math.sin(i+t*(1+z*2));
-    const px=x+(u-.5)*(20+v*(46+95*breeze))+(1+9*breeze)*wave,py=300+v*66+(.15+1.6*breeze)*wave;
-    c.globalAlpha=strength*(1-Math.abs(2*u-1))*(.48+.43*Math.cos(t*2+i));
-    stroke(c,color,.6+v,px-2-z*8,py,px+2+z*8,py);
+    const spread=(9+v*29)*(1+1.6*breeze),off=2*u-1;
+    const px=x+off*Math.abs(off)*spread+(1+6*breeze)*wave;
+    const py=300+v*66+(.15+1.4*breeze)*wave;
+    const width=(2+z*10)*(.5+v);
+    c.globalAlpha=strength*(1-off*off)*(.1+.86*(.5+.5*Math.cos(t*2+i*19))**2);
+    c.drawImage(spark,px-width*.5,py,width,.85+v*1.8);
   }
   c.restore();
 }

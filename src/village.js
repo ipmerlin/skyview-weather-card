@@ -8,7 +8,7 @@ function steam(c,x,y,card,alpha){
   c.save();
   for(let i=0;i<10;i++){
     const f=wrap(card.t*.48+i*.1,1);
-    c.globalAlpha=alpha*(1-f);
+    c.globalAlpha=alpha*card.light.ambient*(1-f);
     flare(c,x+f*(card.model.wind*2+Math.sin(i)),y-f*19,3+6*f,'#d7e5ef93');
   }
   c.restore();
@@ -19,7 +19,7 @@ function arrival(c,card){
   const x=545+108*Math.pow(1-clamp(age/5),2);
   if(driving(card)){
     oval(c,x,286,21,2.4,'#080e1785');
-    c.save();c.globalAlpha=.72+.28*card.light.day;
+    c.save();c.globalAlpha=card.light.ambient;
     c.drawImage(card.plates.shore,280*k,36*k,948*k,389*k,x-21,270,42,17.4);c.restore();
   }
   if(enabled(card,'arrival')&&age<6&&!card.motion.matches&&card.cfg.animate!==false){
@@ -40,7 +40,7 @@ function village(c,w,h,card){
     if(!k)return;
     c.save();c.translate(x,y);if(flip)c.scale(-1,1);
     oval(c,0,0,width*.37,1,'#11192f67');
-    c.globalAlpha=.58+.42*day;
+    c.globalAlpha=card.light.ambient;
     c.drawImage(atlas,sx*k,sy*k,sw*k,sh*k,-width/2,-height,width,height);
     c.restore();
   };
@@ -55,6 +55,7 @@ function village(c,w,h,card){
     }
   }
   if(enabled(card,'balloons')&&(isPreview?feature==='balloons':card.cfg.birthday===card.local.date)){
+    c.save();c.globalAlpha=card.light.ambient;
     for(let i=0;i<5;i++){
       const x=471+Math.sin(i*4)*6+Math.sin(t+i)*1.3+wind*.47,y=250+Math.cos(i*4)*5+Math.cos(t+i);
       stroke(c,'#eee8dfac',.45,473,278,x,y);
@@ -62,6 +63,7 @@ function village(c,w,h,card){
       g.addColorStop(0,'#fff');g.addColorStop(.35,['#ff4765','#46ceff','#ffb438','#ee63cb','#53efb0'][i]);g.addColorStop(1,'#692d4999');
       oval(c,x,y,3.3,4.2,g);
     }
+    c.restore();
   }
   if(cabin.light===null&&enabled(card,'windows')&&elev<5){
     for(const [x,delay] of [[499,0],[532,4]]){

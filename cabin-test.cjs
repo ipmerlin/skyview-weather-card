@@ -1,5 +1,23 @@
 const {chromium}=require('playwright'),assert=require('node:assert');
 const surface=require('node:vm').runInNewContext(require('fs').readFileSync('src/surface.js','utf8')+'\nsurfaceAt',{clamp:n=>Math.min(1,Math.max(0,n))});
+// Full moon only lights the scene above the horizon and through clear sky.
+const lighting=require('node:vm').runInNewContext(require('fs').readFileSync('src/light.js','utf8')+'\nlighting',
+  {tau:2*Math.PI,clamp:n=>Math.min(1,Math.max(0,n))});
+const night=(p,altitude=.5,cover=0)=>lighting({p,elev:-20,az:0,cover,luna:{altitude,azimuth:0}},55,960,540);
+assert(night(0).ambient<night(.25).ambient&&night(.25).ambient<night(.5).ambient);
+assert(night(.5).contrast<night(0).contrast);
+assert.equal(night(.5,-.1).ambient,night(0).ambient);
+assert.equal(night(.5,.5,1).ambient,night(0,.5,1).ambient);
+// Preserve each photographed heading through a whole turn on a 16:9 panel.
+const rowboat=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+'\nrowboat',
+  {tau:2*Math.PI,clamp:n=>Math.min(1,Math.max(0,n))});
+const headings=new Set(),aspect=620*540/(365*960);
+const boatCtx=new Proxy({drawImage(img,x,y,w,h,dx,dy,dw,dh){
+  headings.add(x);
+  assert(Math.abs(dw/dh/aspect-w/h)<1e-6);
+}},{get:(target,key)=>target[key]??(()=>{})});
+for(let i=0;i<240;i++)rowboat(boatCtx,i/10,true,{naturalWidth:1254},aspect);
+assert.equal(headings.size,5);
 const first=surface(null,0,false,-4,.16);
 const holiday=require('node:vm').runInNewContext(require('fs').readFileSync('src/weather-fx.js','utf8')+'\nisHoliday');
 for(const [date,expected] of [
@@ -59,7 +77,7 @@ const drawn=[];
 lake.stub(()=>drawn.push('wild'),()=>drawn.push('skaters'));
 for(const t of [10,12,24,35.9,36]){
   lake.draw({save(){},scale(){},restore(){}},620,365,{...winterCard,t,model:{...winterCard.model,elev:20},
-    cfg:{},season:'winter',surface:{ice:1},cabin:{heating:false}},'lake');
+    cfg:{},light:{ambient:1},season:'winter',surface:{ice:1},cabin:{heating:false}},'lake');
 }
 assert.deepEqual(drawn,['skaters','wild','wild','wild','skaters']);
 // The head and the tail must travel offscreen without fading in the sky.

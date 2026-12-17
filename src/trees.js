@@ -1,7 +1,7 @@
 // Tree groups in landscape coordinates. Keep the bases below the moving
 // sections and leave the cabin, lamps and water outside the branch masks.
 const treeGroups=[
-  {x:0,end:106,top:118,root:305,tip:132,flex:1,phase:0},
+  {x:0,end:106,top:118,root:318,tip:132,flex:1,phase:0},
   {x:397,end:475,top:193,root:274,tip:206,flex:.89,phase:1.9},
   {x:536,end:620,top:170,root:269,tip:186,flex:1.03,phase:2.7},
   {x:87,end:184,top:220,root:289,tip:234,flex:.63,phase:.8}
@@ -31,9 +31,59 @@ function treeBend(group,motion){
     return height*group.flex*f*f*(3-f)*.5*(lean+wave+branch);
   };
 }
+// Replace the cropped pine with a separate cutout. Fill the narrow gap
+// behind its moving branches from the adjacent unoccupied mountain slope.
+function prepareFir(land,w,h,card){
+  const img=loadPlate(card,'fir');
+  card.firReady=!!img.naturalWidth;
+  if(!card.firReady)return;
+  const src=land.canvas,sx=src.width/620,sy=src.height/365;
+  land.save();land.scale(w/620,h/365);
+  const patch=card.buffers.slope??=document.createElement('canvas');
+  patch.width=Math.ceil(94*sx);patch.height=Math.ceil(184*sy);
+  const b=patch.getContext('2d');
+  b.scale(patch.width/94,patch.height/184);
+  b.save();b.translate(94,0);b.scale(-1,1);
+  b.drawImage(src,99*sx,150*sy,92*sx,139*sy,0,0,94,171);
+  b.restore();
+  // Blend both the treeline and the ground into the original plate.
+  b.globalCompositeOperation='destination-in';
+  const base=b.createLinearGradient(0,132,0,171);
+  base.addColorStop(0,'black');base.addColorStop(1,'transparent');
+  b.fillStyle=base;b.fillRect(0,0,94,184);
+  const edge=b.createLinearGradient(68,0,94,0);
+  edge.addColorStop(0,'black');edge.addColorStop(1,'transparent');
+  b.fillStyle=edge;b.fillRect(0,0,94,184);
+  land.clearRect(0,110,68,138);
+  land.drawImage(patch,0,150,94,184);
+  const g=treeGroups[0],canvas=card.buffers.pine0??=document.createElement('canvas');
+  canvas.width=Math.ceil(g.end*sx);canvas.height=Math.ceil((g.root-g.top)*sy);
+  const a=canvas.getContext('2d');
+  a.scale(canvas.width/g.end,canvas.height/(g.root-g.top));
+  const size=img.naturalWidth;
+  a.drawImage(img,0,0,size/2,size,0,9,100,191);
+  const snow=card.surface.snow;
+  if(snow>0){
+    a.globalAlpha=snow;
+    a.drawImage(img,size/2,0,size/2,size,5,9,100,191);
+  }
+  a.globalCompositeOperation='destination-in';
+  a.globalAlpha=1;
+  const roots=a.createLinearGradient(0,188,0,200);
+  roots.addColorStop(0,'black');roots.addColorStop(1,'transparent');
+  a.fillStyle=roots;a.fillRect(0,0,106,200);
+  if(treeMotion(card)){
+    a.globalCompositeOperation='source-atop';
+    a.globalAlpha=1-card.light.ambient;
+    a.fillStyle='#061631';a.fillRect(0,0,106,210);
+    a.globalAlpha=card.light.warm*.22;a.fillStyle='#ed894a';a.fillRect(0,0,106,210);
+  }else land.drawImage(canvas,0,g.top,g.end,g.root-g.top);
+  land.restore();
+}
 function treeLayers(land,card){
   const src=land.canvas,sx=src.width/620,sy=src.height/365;
   const layers=treeGroups.map((g,i)=>{
+    if(i===0&&card.firReady)return card.buffers.pine0;
     const {x,end,top,root}=g,w=end-x,h=root-top;
     const canvas=card.buffers['pine'+i]??=document.createElement('canvas');
     canvas.width=Math.ceil(w*sx);canvas.height=Math.ceil(h*sy);
@@ -54,30 +104,8 @@ function treeLayers(land,card){
       a.globalCompositeOperation='destination-out';
       a.beginPath();a.moveTo(0,61);a.lineTo(27,74);a.lineTo(35,h);a.lineTo(0,h);a.fillStyle='black';a.fill();
     }
-    if(i===0){
-      // Off-screen branch ends follow the natural downward slope of the boughs.
-      const fringe=card.buffers.fringe??=document.createElement('canvas');
-      fringe.width=Math.ceil(48*sx);fringe.height=canvas.height;
-      const b=fringe.getContext('2d');
-      b.scale(fringe.width/48,fringe.height/h);
-      b.save();b.transform(-1,.74,0,1,48,0);
-      b.drawImage(canvas,0,0,canvas.width*10/w,canvas.height,0,0,19,h);
-      b.restore();
-      const cut=b.createLinearGradient(29,0,38,0);
-      cut.addColorStop(0,'transparent');cut.addColorStop(1,'black');
-      b.globalCompositeOperation='destination-in';b.fillStyle=cut;b.fillRect(0,0,48,h);
-      b.globalCompositeOperation='destination-over';
-      b.drawImage(canvas,0,canvas.height*65/h,canvas.width*48/w,canvas.height*(h-65)/h,0,65,48,h-65);
-    }
     return canvas;
   });
-  // The tall foreground pine breaks the skyline. Clear the original crown
-  // so its silhouette never shows through the gaps between moving branches.
-  land.save();land.setTransform(sx,0,0,sy,0,0);
-  land.globalCompositeOperation='destination-out';land.globalAlpha=1;
-  const fade=land.createLinearGradient(0,180,0,197);
-  fade.addColorStop(0,'black');fade.addColorStop(1,'transparent');
-  land.fillStyle=fade;land.fillRect(0,118,83,80);land.restore();
   return layers;
 }
 function drawTrees(c,w,h,card){
@@ -101,11 +129,7 @@ function drawTrees(c,w,h,card){
       c.transform(1,0,(next-dx)/height,1,0,0);
       const sy=(y-g.top)*img.height/(g.root-g.top),sh=height*img.height/(g.root-g.top);
       c.drawImage(img,0,sy,img.width,sh,0,0,width,height);
-      // Extend the outermost branches past the edge of the viewport.
-      if(!g.x&&Math.max(dx,next)>0){
-        const edge=card.buffers.fringe;
-        c.drawImage(edge,0,sy,edge.width,sh,-48,0,48,height);
-      }else if(g.end===620&&Math.min(dx,next)<0){
+      if(g.end===620&&Math.min(dx,next)<0){
         c.translate(width,0);c.scale(-1,1);
         c.drawImage(img,img.width*.77,sy,img.width*.23,sh,-width*.38,0,width*.38,height);
       }

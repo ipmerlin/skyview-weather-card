@@ -16,7 +16,7 @@ function glassRain(c,w,h,card,heavy){
     }
     for(let j=0;j<i;j++){
       const other=card.drops[j];
-      if(Math.hypot(d.x-other.x,d.y-other.y)<d.r+other.r){
+      if((d.x-other.x)**2+(d.y-other.y)**2<(d.r+other.r)**2){
         d.r=Math.hypot(d.r,other.r);other.y=-12;other.x=Math.random()*620;other.r=.65;
       }
     }
@@ -59,7 +59,7 @@ function lightning(c,w,h,card){
 function vegetation(c,w,h,card){
   const {wind}=card.model,t=card.t;
   const bend=clamp(Math.abs(wind)/14)*Math.sign(wind);
-  const day=card.light.day,snow=card.surface.snow;
+  const day=card.light.ambient,snow=card.surface.snow;
   const tint={summer:[52,81,48],autumn:[177,81,21],spring:[99,142,58],winter:[44,69,67]}[card.season];
   c.save();c.scale(w/620,h/365);c.lineCap='round';
   for(let i=0;i<38;i++){

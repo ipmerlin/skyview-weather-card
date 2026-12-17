@@ -56,7 +56,7 @@ function winterWildlife(c,card,visit){
   c.globalAlpha=fade;
   oval(c,0,0,w*.45,1.3,'#10233a65');
   if(returning)c.scale(-1,1);
-  c.globalAlpha=fade*(.54+.46*card.light.day);
+  c.globalAlpha=fade*card.light.ambient;
   c.shadowColor='#081222aa';c.shadowBlur=1.6;c.shadowOffsetY=.7;
   const lift=hop*1.6+(rest?0:.28*Math.sin(phase*2*tau));
   c.drawImage(atlas,sx*k,top*k,sw*k,h*k,-w/2,-height-lift,w,height);

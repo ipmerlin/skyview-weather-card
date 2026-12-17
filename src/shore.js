@@ -101,6 +101,8 @@ function campfire(c,card,day,t){
     disc(c,x,294-9*f,.32,'#ffcd56');
     c.globalAlpha=(1-day)*.46*pulse;
     const u=159.5+Math.sin(i*16+t*3)*1.7,y=305+i*1.2;
-    stroke(c,'#ffab49',.62,u-i*.4,y,u+1+i*.4,y);
+    c.save();clipLake(c,card.surface.ice);
+    c.drawImage(waterSpark(card,'#ffab49'),u-i*.6,y+5,2+i,1.3);
+    c.restore();
   }
 }

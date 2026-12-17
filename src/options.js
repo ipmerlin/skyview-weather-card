@@ -41,7 +41,9 @@ function observeScene(card,now,old){
     const from=card.el('#scene'),snapshot=document.createElement('canvas');
     snapshot.width=from.width;snapshot.height=from.height;
     if(snapshot.width&&snapshot.height){
-      snapshot.getContext('2d').drawImage(from,0,0);
+      const ctx=snapshot.getContext('2d');
+      ctx.drawImage(from,0,0);
+      for(const layer of from.parentNode.querySelectorAll('.motion'))ctx.drawImage(layer,0,0,from.width,from.height);
       card.transition={snapshot,start:t,subject:card.lakeSubject};
     }
   }

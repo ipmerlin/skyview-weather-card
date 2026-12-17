@@ -133,7 +133,7 @@ class Skyview extends HTMLElement {
       :host{display:block;height:100%}ha-card{position:relative;display:block;overflow:hidden;height:100%;background:#10233b;container-type:inline-size}
       #weather{cursor:pointer;isolation:isolate;width:100%;height:100%;min-height:var(--preview-min,clamp(240px,59cqw,430px));position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;color:white;background:#12243d;padding:clamp(16px,5cqw,32px);font:500 clamp(13px,3.55cqw,19px)/1.25 system-ui;text-shadow:0 1px 5px #09193270}
       #weather:focus-visible{outline:3px solid white;outline-offset:-4px}
-      #scene,#weather:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+      #scene,.motion,#weather:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
       #weather:before{content:'';z-index:-1;background:linear-gradient(90deg,#07172f94,transparent 70%),linear-gradient(0deg,#020f21df,transparent 29%)}
       #weather.right{align-items:flex-end;text-align:right}
       #weather.right:before{transform:scaleX(-1)}
@@ -214,13 +214,17 @@ class Skyview extends HTMLElement {
   }
   run=()=>{
     cancelAnimationFrame(this.frame);
-    if(this.closeForecast||this.closeDemo||!this.isConnected||!this.visible||document.hidden||!this.model)return;
+    if(this.closeForecast||this.closeDemo||!this.isConnected||!this.visible||document.hidden||!this.model){this.lastFrame=null;return}
     this.draw();
     if(this.motion.matches||this.cfg.animate===false)return;
-    let last=performance.now();
+    let last=this.lastFrame??performance.now(),due=last;
     const tick=now=>{
       if(this.motion.matches||this.closeForecast||this.closeDemo||!this.isConnected||!this.visible||document.hidden||this.cfg.animate===false)return;
-      if(now-last>=(this.cfg.eco?84:40)){this.t+=Math.min(.15,(now-last)/1000);last=now;this.draw()}
+      if(now>last&&(!this.cfg.eco||now>=due-1)){
+        this.t+=Math.min(.1,(now-last)/1000);
+        this.lastFrame=last=now;due=Math.max(due+1000/30,now);
+        this.draw();
+      }
       this.frame=requestAnimationFrame(tick);
     };
     this.frame=requestAnimationFrame(tick);
@@ -242,8 +246,9 @@ class Skyview extends HTMLElement {
       ctx.clearRect(0,0,c.width,c.height);ctx.scale(scale,scale);return ctx;
     };
     this.buffers??={};
+    if(this.tvScale)this.buffers.sky=this.el('#scene');
     const sky=make('sky'),land=make('land');
-    const shade=(night,noon,dusk)=>mix(mix(night,noon,day),dusk,glow);
+    const shade=(night,noon,dusk)=>mix(mix(night,noon,day+.065*light.moonlight),dusk,glow);
     const gradient=sky.createLinearGradient(0,0,0,h*.66);
     gradient.addColorStop(0,rgb(mix(shade([6,14,40],[19,111,194],[60,68,124]),shade([19,31,53],[88,109,133],[81,83,103]),cover)));
     gradient.addColorStop(.63,rgb(shade([24,49,89],[137,209,249],[255,144,90])));
@@ -284,14 +289,15 @@ class Skyview extends HTMLElement {
     if(this.cfg.show_stars!==false&&elev<0&&cover<.85) for(const [u,v,z] of this.points){
       const x=u*w,y=v*h*.64,m=this.moonDisk;
       if(m&&Math.hypot(x-m.x,y-m.y)<m.r+1)continue;
-      disc(sky,x,y,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9))+')');
+      disc(sky,x,y,z*.9,'rgba(255,255,255,'+(.85*clamp(-elev/9)*light.contrast)+')');
     }
     if(this.pic.naturalWidth){
       drawSurface(land,w,h,this);
+      prepareFir(land,w,h,this);
       shoreObjects(land,w,h,this);
       if(this.cabin.light===false)darkWindows(land,w,h,day,this.surface.ice);
       land.globalCompositeOperation='source-atop';
-      land.fillStyle='rgba(3,17,48,'+(.67*(1-day)+.13*cover)+')';
+      land.fillStyle='rgba(3,17,48,'+(.72*(1-day)+.13*cover-.18*light.moonlight)+')';
       land.fillRect(0,0,w,h);
       land.fillStyle='rgba(245,121,59,'+glow*.23+')';
       land.fillRect(0,0,w,h);
@@ -299,7 +305,7 @@ class Skyview extends HTMLElement {
       if(enabled(this,'peaks'))alpenglow(land,w,h,this);
       land.globalCompositeOperation='lighter';
       // Retain reflected skylight on glass, metal and fabric at small display sizes.
-      land.globalAlpha=.22+.09*(1-day);
+      land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
       land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
@@ -319,7 +325,7 @@ class Skyview extends HTMLElement {
 
     cloud.drawImage(clouds(),0,0);
     cloud.globalCompositeOperation='source-atop';
-    cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)+.25*cover+(storm?.24:0))+')';
+    cloud.fillStyle='rgba(10,25,48,'+Math.min(.9,.79*(1-day)-.14*light.moonlight+.25*cover+(storm?.24:0))+')';
     cloud.fillRect(0,0,768,256);
     const trees=treeMotion(this)?treeLayers(land,this):null;
     this.layers={sky:sky.canvas,land:land.canvas,cloud:cloud.canvas,trees};
@@ -352,10 +358,31 @@ class Skyview extends HTMLElement {
       if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){canvas.width=w*d;canvas.height=h*d}
       this.backdrop(w,h,d);
     }
-    const c=canvas.getContext('2d'), {sky,cloud,land}=this.layers;
+    const {sky,cloud,land}=this.layers;
+    let c=canvas.getContext('2d');
+    // Keep the landscape and sky at native UHD resolution. Only transparent
+    // motion planes need clearing and repainting on every display refresh.
+    const planes=this.tvScale && this.layers;
+    if(planes&&!planes.air){
+      const size=this.cfg.eco?1:2;
+      const plane=key=>{
+        const node=this.buffers[key]??=document.createElement('canvas');
+        if(node.width!==w*size||node.height!==h*size){node.width=w*size;node.height=h*size}
+        return node;
+      };
+      planes.air=plane('airPlane');planes.front=plane('frontPlane');
+      const stack=[planes.air,land,planes.front];
+      for(const node of stack){node.className='motion';node.setAttribute('aria-hidden','true')}
+      if(canvas.nextSibling!==planes.air)canvas.after(...stack);
+    }
+    const clear=node=>{
+      const ctx=node.getContext('2d'),scale=node.width/w;
+      ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,w,h);
+      return ctx;
+    };
     const {wind,kind:k,storm,cover,elev}=this.model,t=this.t;
-    c.setTransform(d,0,0,d,0,0);
-    c.drawImage(sky,0,0,w,h);
+    if(planes)c=clear(planes.air);
+    else {c.setTransform(d,0,0,d,0,0);c.drawImage(sky,0,0,w,h)}
     updateTraffic(this);
     this.auroraStrength=0;
     sceneEffects(c,w,h,this,'sky');
@@ -371,7 +398,8 @@ class Skyview extends HTMLElement {
     if(this.cfg.show_rays!==false)sunbeams(c,w,h,this.light,cover,t,wind);
     sceneEffects(c,w,h,this,'air');
     const flash=storm&&this.cfg.show_bolt!==false?lightning(c,w,h,this):0;
-    c.drawImage(land,0,0,w,h);
+    if(planes)c=clear(planes.front);
+    else c.drawImage(land,0,0,w,h);
     drawTrees(c,w,h,this);
     if(this.cfg.effects!==false){
       if(this.season==='winter'&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
@@ -392,7 +420,7 @@ class Skyview extends HTMLElement {
     if((k==='fog'||blizzard)&&this.cfg.show_fog!==false){
       const haze=c.createLinearGradient(0,0,0,h);
       haze.addColorStop(0,'#b3c9d015');haze.addColorStop(.58,'#b4c6d9bb');haze.addColorStop(1,'#b4c6d922');
-      c.globalAlpha=elev<0?.55:1;c.fillStyle=haze;c.fillRect(0,0,w,h);c.globalAlpha=1;
+      c.globalAlpha=.12+.88*this.light.ambient;c.fillStyle=haze;c.fillRect(0,0,w,h);c.globalAlpha=1;
     }
     if(flash){
       c.fillStyle='rgba(215,228,255,'+(.34*flash)+')';c.fillRect(0,0,w,h);
@@ -400,6 +428,7 @@ class Skyview extends HTMLElement {
     const gust=1+.22*Math.sin(t*1.6);
     const air=wind*15*gust;
     const count=this.cfg.show_precipitation===false?0:blizzard||k==='pouring'?350:snow||rain||mixed||k==='hail'?132:Math.abs(wind)>5?28:0;
+    c.save();c.globalAlpha=Math.min(1,this.light.ambient+.06+flash*.6);
     for(let i=0;i<count;i+=this.cfg.eco?2:1){
       const [u,v,z]=this.points[i], depth=.25+z;
       const flake=snow||(mixed&&(this.cfg.eco?i%4:i%2)===0);
@@ -416,7 +445,7 @@ class Skyview extends HTMLElement {
     }
     if(rain&&enabled(this,'glass'))glassRain(c,w,h,this,k==='pouring');
     else this.drops=null;
-    blendScene(c,w,h,this);
+    c.restore();blendScene(c,w,h,this);
   }
 }
 if(!customElements.get(tag)){
