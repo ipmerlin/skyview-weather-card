@@ -1700,7 +1700,7 @@ function sceneEffects(c,w,h,card,layer){
     // Keep the entire comet, including its faint tail, in front of the lunar disc.
     skyTrail(c,t,card.points,preview,card,true);
   }
-  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight&&enabled(card,'birds'))birds(c,t,preview,card);
+  if(layer===(winter?'valley':'air')&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight&&enabled(card,'birds'))birds(c,t,preview,card);
   if(layer==='lake'){
     const visit=winter&&enabled(card,'wildlife')?wildlifeVisit(card):null;
     if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);
@@ -2295,6 +2295,8 @@ function skyWeather(c,w,h,card){
   }
   c.restore();
 }
+// Staggered spacing and short bounding flights between bursts of wingbeats.
+const titFlock=[[0,0,1],[29,14,.91],[57,-8,.85],[78,23,.95],[116,6,.83]];
 function winterBirds(c,card){
   const {t,isPreview,feature}=card,period=isPreview?22:eventInterval(card,'birds');
   const age=wrap(t,period);
@@ -2307,9 +2309,13 @@ function winterBirds(c,card){
   const cycle=[1,2,1,3,0,3];
   for(let i=0;i<(tit?5:3);i++){
     const beat=Math.min(4,wrap(age*(tit?3.7:1.9)+i*.31,5.25));
-    const x=age*42-23-i*39,y=(tit?198:116)+i*9+7*Math.sin(age*(tit?1.55:.84)+i*4);
+    const x=age*42-23-(tit?titFlock[i][0]:i*39);
+    const arc=age*1.55+i*4;
+    const y=tit?192+titFlock[i][1]+12*Math.sin(x*.012-1)+5*Math.sin(arc)
+      :116+i*9+7*Math.sin(age*.84+i*4);
     c.save();c.translate(x,y);
-    flightPose(c,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
+    if(tit)c.rotate(.10*Math.cos(x*.012-1)+.12*Math.cos(arc));
+    flightPose(c,img,k,frames,cycle,(beat%1)*cycle.length,tit?14*titFlock[i][2]:19*(1-.05*i));
     c.restore();
   }
 }
@@ -3305,9 +3311,13 @@ class Skyview extends HTMLElement {
     const flash=storm&&this.cfg.show_bolt!==false?lightning(c,w,h,this):0;
     if(planes)c=clear(planes.front);
     else c.drawImage(land,0,0,w,h);
+    // Winter flocks cross the valley in front of the slopes but behind nearby firs.
+    if(this.season==='winter'){
+      if(this.cfg.effects!==false&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
+      sceneEffects(c,w,h,this,'valley');
+    }
     drawTrees(c,w,h,this);
     if(this.cfg.effects!==false){
-      if(this.season==='winter'&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
       if(enabled(this,'trees'))vegetation(c,w,h,this);
     }
     if(this.festive)holidayTree(c,w,h,this);

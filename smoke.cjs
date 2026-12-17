@@ -160,6 +160,34 @@ for(const width of [320,720]){
       await e.plates.winterbirds.decode();e.t=5;e.draw();
       return [e.season,e.feature,e.icicles];
     }),['winter',species,false]);
+    // Check final pixels, not just draw calls: terrain used to erase the birds.
+    if(species==='tits'){
+      await current.evaluate(e=>{
+        const ctx=e.el('#scene').getContext('2d'),draw=ctx.drawImage;
+        const old=e.cfg.show_birds,ownDraw=Object.hasOwn(ctx,'drawImage');
+        try{
+          for(const t of [7,10,14.15]){
+            e.t=t;e.cfg.show_birds=false;e.draw();
+            const before=ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height);
+            const positions=[];
+            ctx.drawImage=function(img,...args){
+              if(img===e.plates.winterbirds){
+                const m=this.getTransform();
+                positions.push([Math.round(m.e),Math.round(m.f)]);
+              }
+              return draw.call(this,img,...args);
+            };
+            e.cfg.show_birds=true;e.draw();
+            if(positions.length!==5)throw Error('Missing tit poses at '+t);
+            for(const [x,y] of positions){
+              const patch=ctx.getImageData(x-3,y-3,7,7).data;
+              const visible=patch.some((v,i)=>Math.abs(v-before.data[4*((y-3+Math.floor(i/28))*before.width+x-3)+i%28])>10);
+              if(!visible)throw Error('Tit hidden at '+[t,x,y]);
+            }
+          }
+        }finally{if(ownDraw)ctx.drawImage=draw;else delete ctx.drawImage;e.cfg.show_birds=old;e.t=5;e.draw()}
+      });
+    }
     await current.screenshot({path:species+'-'+width+'.local.png'});
   }
   await preset.selectOption('3');

@@ -402,9 +402,13 @@ class Skyview extends HTMLElement {
     const flash=storm&&this.cfg.show_bolt!==false?lightning(c,w,h,this):0;
     if(planes)c=clear(planes.front);
     else c.drawImage(land,0,0,w,h);
+    // Winter flocks cross the valley in front of the slopes but behind nearby firs.
+    if(this.season==='winter'){
+      if(this.cfg.effects!==false&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
+      sceneEffects(c,w,h,this,'valley');
+    }
     drawTrees(c,w,h,this);
     if(this.cfg.effects!==false){
-      if(this.season==='winter'&&!this.model.unavailable&&enabled(this,'avalanche'))avalanche(c,w,h,this);
       if(enabled(this,'trees'))vegetation(c,w,h,this);
     }
     if(this.festive)holidayTree(c,w,h,this);

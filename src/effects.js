@@ -568,7 +568,7 @@ function sceneEffects(c,w,h,card,layer){
     // Keep the entire comet, including its faint tail, in front of the lunar disc.
     skyTrail(c,t,card.points,preview,card,true);
   }
-  if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight&&enabled(card,'birds'))birds(c,t,preview,card);
+  if(layer===(winter?'valley':'air')&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight&&enabled(card,'birds'))birds(c,t,preview,card);
   if(layer==='lake'){
     const visit=winter&&enabled(card,'wildlife')?wildlifeVisit(card):null;
     if(winter&&enabled(card,'tracks')&&enabled(card,'wildlife'))snowTracks(c,card,visit);

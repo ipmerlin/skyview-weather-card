@@ -64,6 +64,8 @@ function skyWeather(c,w,h,card){
   }
   c.restore();
 }
+// Staggered spacing and short bounding flights between bursts of wingbeats.
+const titFlock=[[0,0,1],[29,14,.91],[57,-8,.85],[78,23,.95],[116,6,.83]];
 function winterBirds(c,card){
   const {t,isPreview,feature}=card,period=isPreview?22:eventInterval(card,'birds');
   const age=wrap(t,period);
@@ -76,9 +78,13 @@ function winterBirds(c,card){
   const cycle=[1,2,1,3,0,3];
   for(let i=0;i<(tit?5:3);i++){
     const beat=Math.min(4,wrap(age*(tit?3.7:1.9)+i*.31,5.25));
-    const x=age*42-23-i*39,y=(tit?198:116)+i*9+7*Math.sin(age*(tit?1.55:.84)+i*4);
+    const x=age*42-23-(tit?titFlock[i][0]:i*39);
+    const arc=age*1.55+i*4;
+    const y=tit?192+titFlock[i][1]+12*Math.sin(x*.012-1)+5*Math.sin(arc)
+      :116+i*9+7*Math.sin(age*.84+i*4);
     c.save();c.translate(x,y);
-    flightPose(c,img,k,frames,cycle,(beat%1)*cycle.length,(tit?12:19)*(1-.05*i));
+    if(tit)c.rotate(.10*Math.cos(x*.012-1)+.12*Math.cos(arc));
+    flightPose(c,img,k,frames,cycle,(beat%1)*cycle.length,tit?14*titFlock[i][2]:19*(1-.05*i));
     c.restore();
   }
 }

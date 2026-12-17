@@ -7,7 +7,7 @@ const clip=(file,start,end)=>source(file).split(start)[1].split(end)[0];
 const atlas={naturalWidth:480};
 const env={loadPlate:()=>atlas,wrap:(v,p)=>v%p,tau:Math.PI*2};
 vm.runInNewContext('const gooseFrames='+clip('effects','const gooseFrames=','// Shared shoreline')+
-  'function winterBirds('+clip('nature','function winterBirds(','function snowTracks'),env);
+  'const titFlock='+clip('nature','const titFlock=','function snowTracks'),env);
 for(const [season,feature,count] of [['summer','birds',5],['winter','crows',3],['winter','tits',5]]){
  const card={season,feature,isPreview:true,model:{wind:2}};
  const poses=new Set(),last=[];
