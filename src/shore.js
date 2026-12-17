@@ -1,4 +1,101 @@
-const lampPositions=[461,571];
+const lampPositions=[461,565];
+// Each pair sits on the slope between the two low boulders. The snow-covered
+// plate meets the lake slightly lower than the bare summer shoreline.
+const pathSteps=[[495,278,5],[493,283,5.5],[497,288,6],[505,293,6.6],[512,298,7],[516,302.6,7.5]];
+function outdoorLevel(card){
+  if(card.cabin.outdoor!=null)return card.cabin.outdoor?1:0;
+  const dusk=clamp((1-card.model.elev)/6);
+  return dusk*dusk*(3-2*dusk);
+}
+function lampPool(c,x,y,rx,ry,strength,tilt=0){
+  c.save();c.translate(x,y);c.rotate(tilt);c.scale(rx,ry);
+  c.globalAlpha=strength;
+  const g=c.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,'#ffcb86');g.addColorStop(.38,'#ffb35898');g.addColorStop(1,'#ff903000');
+  disc(c,0,0,1,g);c.restore();
+}
+// Apertures measured on the 1254 px shore atlas. Leave the cap, mullions and
+// lower rail unlit. These coordinates apply to both post heights.
+const lanternGlass=[
+  [94,140,115,140,124,226,113,226],
+  [126,140,174,140,164,226,134,226],
+  [184,140,201,140,182,226,174,226]
+];
+function lantern(c,left,top,width,scaleY,level){
+  c.save();
+  c.translate(left,top);c.scale(width/257,scaleY);c.translate(-18,-16);
+  const core=c.createRadialGradient(149,181,4,149,181,77);
+  core.addColorStop(0,'#ffffef');core.addColorStop(.28,'#fff5ce');
+  core.addColorStop(.6,'#ffd58c');core.addColorStop(1,'#e88130');
+  c.globalCompositeOperation='screen';
+  for(let i=0;i<lanternGlass.length;i++){
+    const p=lanternGlass[i];
+    c.beginPath();c.moveTo(p[0],p[1]);
+    for(let n=2;n<8;n+=2)c.lineTo(p[n],p[n+1]);
+    c.closePath();c.fillStyle=core;c.globalAlpha=level*(i===1?1:.79);c.fill();
+  }
+  c.globalAlpha=level*.67;
+  stroke(c,'#fff8df',3,131,144,139,220);
+  stroke(c,'#ffd090',3,99,144,116,221);
+  stroke(c,'#ffb355',3,91,135,202,135);
+  c.restore();
+}
+// Paint static pools once when rebuilding the terrain, including the transparent
+// foreground used above the native GL surface.
+function shoreLighting(c,w,h,card){
+  const atlas=card.plates?.shore;
+  if(!atlas?.naturalWidth)return;
+  const {day,ambient}=card.light,snow=card.surface.snow;
+  const level=outdoorLevel(card),spill=level*(1-day)**2;
+  const path=(card.isPreview?card.previewHoliday:card.holiday)&&enabled(card,'path');
+  if(!level&&!path)return;
+  c.save();c.scale(w/620,h/365);
+  if(level){
+    c.globalCompositeOperation='screen';
+    for(const x of lampPositions){
+      const left=x<500,dir=left?1:-1;
+      // Light reaches the bank and fades before the waterline.
+      lampPool(c,x+dir*2,282,24,8,spill*(.27+.06*snow),-dir*.10);
+      lampPool(c,x+dir*5,288,31,13,spill*.115,-dir*.15);
+      lampPool(c,x,259,13,12,level*(.30-.23*day));
+      lampPool(c,x,259,4.7,4.4,level*.46);
+      lantern(c,x-5.3,255,10.6,28/1238,level);
+    }
+    // Keep the grazing light below the eaves and outside the window panes.
+    c.save();c.beginPath();
+    c.moveTo(483,258);c.lineTo(495,247);c.lineTo(515,260);c.lineTo(557,262);
+    c.lineTo(557,275);c.lineTo(483,275);c.closePath();
+    c.rect(489,258,14,11);c.rect(522,259,11,10);c.clip('evenodd');
+    lampPool(c,482,267,30,17,spill*.19);
+    lampPool(c,553,266,30,13,spill*.16);
+    c.restore();
+  }
+  if(path){
+    const k=atlas.naturalWidth/1254;
+    for(const [i,[cx,ground,half]] of pathSteps.entries()){
+      const y=ground+snow*(.6+i*.13),scale=.87+i*.052;
+      for(const side of [-1,1]){
+        const x=cx+side*half;
+        c.save();c.translate(x,y);c.scale(scale,scale);
+        c.globalCompositeOperation='screen';
+        lampPool(c,-side*1.35,-.18,5,1.55,spill*.52);
+        c.globalCompositeOperation='source-over';c.globalAlpha=.6+.4*ambient;
+        oval(c,0,0,1.46,.38,'#090f1dc2');
+        // Use the glass and metal of the full-size lantern, with a shorter post.
+        c.drawImage(atlas,18*k,420*k,257*k,830*k,-1.62,-3.3,3.24,3.42);
+        c.drawImage(atlas,18*k,16*k,257*k,405*k,-1.62,-5.7,3.24,2.52);
+        if(level){
+          c.globalCompositeOperation='screen';
+          lampPool(c,0,-4.66,4,3.4,level*(.61-.49*day));
+          lantern(c,-1.62,-5.7,3.24,2.52/405,level);
+          lampPool(c,0,-4.66,1.08,.88,level*.62);
+        }
+        c.restore();
+      }
+    }
+  }
+  c.restore();
+}
 function hasCamp(card){
   return card.season==='summer'&&enabled(card,'camp');
 }
@@ -53,7 +150,7 @@ function roofLights(snow){
 }
 
 function shoreDetails(c,w,h,card){
-  const {cabin,festive,season,t,light:{day}}=card;
+  const {festive,t,light:{day}}=card;
   if(!card.plates?.shore?.naturalWidth)return;
   const camp=hasCamp(card);
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
@@ -62,22 +159,15 @@ function shoreDetails(c,w,h,card){
       card.roofSnow=card.surface.snow;
       card.bulbs=roofLights(card.roofSnow);
     }
-    for(const [n,[a,b]] of card.bulbs.entries()){
-      const color=['#ffba43','#ff5353','#70eece','#fff4ba','#73bfff'][n%5];
-      c.globalAlpha=.62+.26*Math.sin(t*2+n*.8)-.25*day;
-      flare(c,a,b,4.6,color);c.globalAlpha=.96;
-      disc(c,a,b,1.05,color);disc(c,a,b,.46,'#fffada');
+    c.strokeStyle='#17211ea8';c.lineWidth=.34;c.beginPath();
+    for(const [x,y] of card.bulbs)c.lineTo(x,y-.55);
+    c.stroke();
+    for(const [n,[x,y]] of card.bulbs.entries()){
+      const pulse=.90+.10*Math.sin(t*1.35+n*.78);
+      fairyBulb(c,x,y+.55,n%5,day,pulse,.92);
     }
   }
   c.globalAlpha=1;
-  if(cabin.outdoor)for(const x of lampPositions){
-    c.save();c.globalCompositeOperation='lighter';
-    flare(c,x,259,15-day*9,'#ffb03b8a');
-    flare(c,x,259,4,'#ffa623a0');
-    oval(c,x,259,1.05,1.18,'#ffe6b4');
-    c.translate(x,282);c.scale(1,.32);
-    flare(c,0,0,17,'#ffba526e');c.restore();
-  }
   if(camp){
     c.globalCompositeOperation='lighter';
     c.globalAlpha=.66*(1-day);

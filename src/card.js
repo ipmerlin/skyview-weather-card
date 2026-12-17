@@ -311,6 +311,7 @@ class Skyview extends HTMLElement {
       // Retain reflected skylight on glass, metal and fabric at small display sizes.
       land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
+      shoreLighting(land,w,h,this);
       land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
         if(y>800&&this.surface.ice>0)continue;

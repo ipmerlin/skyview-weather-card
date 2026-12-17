@@ -90,18 +90,30 @@ for(const snow of [0,.25,.5,.75,1]){
     assert(Math.abs(y-(256.3+1.7*f+snow*(2.9-.3*f)))<.01);
   }
 }
-// The fixtures remain when HA reports off or has no outdoor entity.
-for(const outdoor of [null,false,true]){
-  const panes=[],glows=[];
-  const shore=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+'\n[shoreObjects,shoreDetails]',{
-    loadPlate(){return {naturalWidth:640}},
-    stroke(){},oval(){},flare(c,x){glows.push(x)}
+// No sensor follows twilight, while either explicit HA state overrides the sun.
+const yard=require('node:vm').runInNewContext(require('fs').readFileSync('src/shore.js','utf8')+
+  '\n({shoreObjects,shoreLighting,outdoorLevel,pathSteps})',{
+    loadPlate(){return {naturalWidth:1254}},clamp:n=>Math.min(1,Math.max(0,n)),
+    enabled:()=>true,disc(){},oval(){},stroke(){}
   });
-  const canvas={save(){},restore(){},scale(){},translate(){},drawImage(...args){panes.push(args[5])}};
-  for(const draw of shore)draw(canvas,620,365,{season:'spring',cabin:{outdoor},light:{day:0},plates:{shore:{naturalWidth:640}}});
-  assert.equal(new Set(panes).size,2);
-  assert.equal(glows.length>0,outdoor===true);
+for(const [outdoor,elev,expected] of [[null,12,0],[null,-2,.5],[null,-9,1],[false,-12,0],[true,18,1]]){
+  const lamps=[],pools=[];
+  const canvas=new Proxy({
+    drawImage(...args){lamps.push(args)},
+    createRadialGradient(){pools.push(1);return {addColorStop(){}}}
+  },{get:(obj,key)=>obj[key]??(()=>{})});
+  const data={season:'spring',cabin:{outdoor},model:{elev},surface:{snow:0},light:{day:elev>0?1:0,ambient:.5},plates:{shore:{naturalWidth:1254}}};
+  assert.equal(yard.outdoorLevel(data),expected);
+  yard.shoreObjects(canvas,620,365,data);
+  assert.equal(lamps.length,2);
+  yard.shoreLighting(canvas,620,365,data);
+  assert.equal(pools.length>0,expected>0);
+  data.holiday=true;
+  yard.shoreLighting(canvas,620,365,data);
+  assert.equal(lamps.length,2+4*yard.pathSteps.length);
 }
+assert(yard.pathSteps.every((p,i,all)=>!i||p[1]>all[i-1][1]));
+assert(yard.pathSteps.at(-1)[1]>302&&yard.pathSteps.at(-1)[1]<304);
 const visit=require('node:vm').runInNewContext(require('fs').readFileSync('src/wildlife.js','utf8')+'\nwildlifeVisit',{eventInterval:()=>97});
 const winterCard={model:{wind:2,kind:'sunny'},points:[[.31]]};
 const at=t=>visit({...winterCard,t});

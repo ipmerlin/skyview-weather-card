@@ -67,13 +67,6 @@ function village(c,w,h,card){
   c.save();c.scale(w/620,h/365);c.imageSmoothingQuality='high';
   if(enabled(card,'snowman')&&season==='winter'&&card.surface.snow>.42)photo(332,941,278,313,452,285,12,14);
   if(holiday&&enabled(card,'gifts'))photo(945,976,309,259,431,281,14,10);
-  if(holiday&&enabled(card,'path')){
-    for(let i=0;i<10;i++){
-      const x=496-i*4+(i%2)*14,y=275+i*1.9;
-      stroke(c,'#534239',.7,x,y,x,y-3);
-      flare(c,x,y-3,6,'#ffae44bd');disc(c,x,y-3,1,'#ffe9a8');
-    }
-  }
   if(enabled(card,'balloons')&&(isPreview?feature==='balloons':card.cfg.birthday===card.local.date)){
     c.save();c.globalAlpha=card.light.ambient;
     for(let i=0;i<5;i++){

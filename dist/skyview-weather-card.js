@@ -726,6 +726,96 @@ function isHoliday(date,timeZone){
   const number=type=>Number(parts.find(p=>p.type===type).value);
   return (number('month')===12&&number('day')>=15)||(number('month')===1&&number('day')<=14);
 }
+// A small shared optical atlas keeps gradients out of the animation loop.
+// One row for the bulb and socket, another for coloured light scatter.
+let holidayAtlas;
+function glassAtlas(){
+  if(holidayAtlas)return holidayAtlas;
+  const canvas=document.createElement('canvas');
+  canvas.width=480;canvas.height=384;
+  const g=canvas.getContext('2d');
+  const tones=['#ffaf39','#ff3728','#53edb2','#ffeaaa','#54baff'];
+  for(const [i,tint] of tones.entries()){
+    g.save();g.translate(48+96*i,48);
+    const socket=g.createLinearGradient(-14,0,14,0);
+    socket.addColorStop(0,'#080d10');socket.addColorStop(.36,'#627064');socket.addColorStop(1,'#101615');
+    g.fillStyle=socket;g.fillRect(-12,-44,24,24);
+    const glass=g.createRadialGradient(-4,-2,2,0,5,28);
+    glass.addColorStop(0,'#fffef2');glass.addColorStop(.24,'#fff4d8');
+    glass.addColorStop(.54,tint);glass.addColorStop(.85,tint+'be');glass.addColorStop(1,'#73453685');
+    oval(g,0,3,18,26,glass);
+    oval(g,-9,-6,2.7,7,'#ffffffc0');
+    g.translate(0,96);
+    const scatter=g.createRadialGradient(0,0,0,0,0,47);
+    for(const [d,alpha] of [[0,'ff'],[.11,'ec'],[.22,'9a'],[.46,'3b'],[.78,'0b'],[1,'00']])
+      scatter.addColorStop(d,tint+alpha);
+    disc(g,0,0,47,scatter);
+    g.restore();
+  }
+  glassBall(g,0,[235,24,30]);
+  glassBall(g,96,[248,157,33]);
+  foldedStar(g);
+  return holidayAtlas=canvas;
+}
+// Reflect the sky, distant ridge, needles and nearby lights in a lacquered
+// sphere. Bake once at 96 px so the tree can move without per-frame shading.
+function glassBall(g,left,tint){
+  const tile=g.createImageData(96,96),data=tile.data;
+  for(let j=0;j<96;j++)for(let i=0;i<96;i++){
+    const x=(i-47.5)/36,y=(j-47.5)/36,r=x*x+y*y;
+    if(r>1)continue;
+    const z=Math.sqrt(1-r),u=2*x*z,v=2*y*z;
+    const ridge=-.28+.09*Math.sin(6*u)+.04*Math.sin(19*u);
+    const sky=clamp((ridge-v)*2.8+.5);
+    const snow=clamp((v-.18-.08*Math.cos(8*u))*1.65);
+    const edge=(1-z)**3;
+    const light=clamp(.65*z-.52*x-.55*y);
+    const glint=Math.exp(-((u+.58)**2+(v+.65)**2)*50)*(z>.6?1:0);
+    const lamp=Math.exp(-((u-.83)**2+(v-.15)**2)*140)*(z>.6?1:0);
+    const shade=.26+.56*light+.18*sky+.29*snow+.21*edge;
+    const k=4*(96*j+i);
+    for(let n=0;n<3;n++)data[k+n]=tint[n]*shade+
+      (40+n*12)*sky+snow*14+edge*80+glint*345+lamp*(270-n*86);
+    data[k+3]=255;
+  }
+  g.putImageData(tile,left,192);
+  g.save();g.translate(left+48,240);
+  const brass=g.createLinearGradient(-8,0,8,0);
+  ['#53310e','#e7aa41','#fff6c1','#82521e','#c89534'].forEach((v,i)=>brass.addColorStop(i/4,v));
+  g.fillStyle=brass;g.fillRect(-8,-43,16,9);
+  g.lineWidth=2;g.strokeStyle=brass;g.beginPath();g.arc(0,-43,3.8,0,tau);g.stroke();
+  g.restore();
+}
+// The central ridge of each point divides two differently lit brass facets.
+function foldedStar(g){
+  g.save();g.translate(288,288);
+  const vertex=i=>{
+    const a=tau*i/10-Math.PI/2,r=i%2?34:88;
+    return [r*Math.cos(a),r*Math.sin(a)];
+  };
+  const faces=['#a3540c','#ffeeb1','#ab5308','#ffce57','#a8530b',
+    '#ffdc7f','#762f05','#ffe785','#d37513','#fff1a3'];
+  g.fillStyle='#956121';g.fillRect(-4,22,8,66);
+  for(let i=0;i<10;i++){
+    const p=vertex(i),q=vertex(i+1),tip=i%2?q:p;
+    const metal=g.createLinearGradient(0,0,...tip);
+    metal.addColorStop(0,'#fff6bb');metal.addColorStop(.29,faces[i]);
+    metal.addColorStop(.73,i%2?'#e79220':'#793605');metal.addColorStop(1,'#ffec92');
+    g.beginPath();g.moveTo(0,0);g.lineTo(...p);g.lineTo(...q);g.closePath();
+    g.fillStyle=metal;g.fill();
+    g.strokeStyle=i%2?'#fff5b4':'#dc932f';g.lineWidth=1.6;g.stroke();
+  }
+  g.restore();
+}
+function fairyBulb(c,x,y,index,day,pulse,size){
+  const atlas=glassAtlas(),sx=index*96;
+  c.globalAlpha=.96;
+  c.drawImage(atlas,sx,0,96,96,x-1.6*size,y-1.6*size,3.2*size,3.2*size);
+  c.globalCompositeOperation='screen';
+  c.globalAlpha=pulse*(.84-.68*day);
+  c.drawImage(atlas,sx,96,96,96,x-5*size,y-5*size,10*size,10*size);
+  c.globalCompositeOperation='source-over';c.globalAlpha=1;
+}
 function holidayTree(c,w,h,card){
   const {day}=card.light;
   const t=card.cfg.effects===false?0:card.t;
@@ -733,7 +823,6 @@ function holidayTree(c,w,h,card){
   c.scale(w/620,h/365);
   c.translate(432,207);
   const shift=y=>card.firBend?.(207+y)??0;
-  const bulbs=['#ff5051','#ffd269','#5edfff','#fff2ab','#78ffb4'];
   for(let row=0;row<5;row++){
     const half=5+row*3.3,y=10+row*11.5,n=3+row*2;
     const curve=u=>y+3.4*(1-u*u)+u*(row%2?2:-2);
@@ -741,34 +830,29 @@ function holidayTree(c,w,h,card){
     for(let i=0;i<=16;i++){
       const u=i/8-1;c.lineTo(half*u+shift(curve(u)),curve(u));
     }
-    c.lineWidth=.72;c.strokeStyle='#523614af';c.stroke();
+    c.lineWidth=.37;c.strokeStyle='#17231eca';c.stroke();
     for(let j=0;j<n;j++){
       const u=2*j/(n-1)-1,v=curve(u),x=half*u+shift(v);
-      const color=bulbs[(row*2+j)%bulbs.length];
-      const pulse=.72+.28*Math.sin(t*2.7+j*1.6+row*2);
-      c.globalAlpha=pulse*(1-day*.67);flare(c,x,v,5.6,color);
-      c.globalAlpha=.95;disc(c,x,v,1.3,color);
-      c.globalAlpha=pulse;disc(c,x,v,.74,'#fff7dd');
-      c.globalAlpha=1;
+      const pulse=.85+.15*Math.sin(t*1.6+j*1.6+row*2);
+      fairyBulb(c,x,v+.82,(row*2+j)%5,day,pulse,1.04);
     }
     for(const side of [-1,1]){
-      const yBall=curve(.66*side)+3.6,x=half*side*.66+shift(yBall);
-      disc(c,x,yBall,1.88,(side===1)===(row%2===0)?'#d92530':'#f6b337');
-      disc(c,x-.55,yBall-.63,.61,'#fff3c9');
+      const u=side*(.57+.10*Math.sin(row*3+side)),yBall=curve(u)+4.8;
+      const x=half*u+shift(yBall),size=4.75+.42*Math.cos(row*2+side);
+      stroke(c,'#a8854f',.21,x,curve(u),x,yBall-size*.4);
+      c.globalAlpha=.78+.22*day;
+      c.drawImage(glassAtlas(),(side===1)===(row%2===0)?0:96,192,96,96,x-size/2,yBall-size/2,size,size);
+      c.globalAlpha=1;
     }
   }
-  c.translate(shift(-1),0);
-  c.globalAlpha=.86-day*.42;
-  flare(c,0,-1,15,'#ffb937');
+  c.translate(shift(0),1.2);
+  c.globalAlpha=.48-.39*day;
+  flare(c,0,-1,12,'#ffc056');
   c.globalAlpha=1;
-  c.beginPath();
-  for(let i=0;i<10;i++){
-    const a=tau*i/10-Math.PI/2,r=i%2?2.45:6.4;
-    c.lineTo(r*Math.cos(a),r*Math.sin(a)-1);
-  }
-  c.closePath();c.fillStyle='#ffdf69';c.fill();
-  c.lineWidth=.7;c.strokeStyle='#ffad25';c.stroke();
-  disc(c,0,-1,1.55,'#fffbe6');
+  c.drawImage(glassAtlas(),192,192,192,192,-7,-8,14,14);
+  c.globalCompositeOperation='screen';
+  c.globalAlpha=.79-.62*day;
+  flare(c,0,-1,4.6,'#ffe398');
   c.restore();
 }
 
@@ -1924,7 +2008,104 @@ function drawAircraft(c,card,flight){
   c.restore();
 }
 
-const lampPositions=[461,571];
+const lampPositions=[461,565];
+// Each pair sits on the slope between the two low boulders. The snow-covered
+// plate meets the lake slightly lower than the bare summer shoreline.
+const pathSteps=[[495,278,5],[493,283,5.5],[497,288,6],[505,293,6.6],[512,298,7],[516,302.6,7.5]];
+function outdoorLevel(card){
+  if(card.cabin.outdoor!=null)return card.cabin.outdoor?1:0;
+  const dusk=clamp((1-card.model.elev)/6);
+  return dusk*dusk*(3-2*dusk);
+}
+function lampPool(c,x,y,rx,ry,strength,tilt=0){
+  c.save();c.translate(x,y);c.rotate(tilt);c.scale(rx,ry);
+  c.globalAlpha=strength;
+  const g=c.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,'#ffcb86');g.addColorStop(.38,'#ffb35898');g.addColorStop(1,'#ff903000');
+  disc(c,0,0,1,g);c.restore();
+}
+// Apertures measured on the 1254 px shore atlas. Leave the cap, mullions and
+// lower rail unlit. These coordinates apply to both post heights.
+const lanternGlass=[
+  [94,140,115,140,124,226,113,226],
+  [126,140,174,140,164,226,134,226],
+  [184,140,201,140,182,226,174,226]
+];
+function lantern(c,left,top,width,scaleY,level){
+  c.save();
+  c.translate(left,top);c.scale(width/257,scaleY);c.translate(-18,-16);
+  const core=c.createRadialGradient(149,181,4,149,181,77);
+  core.addColorStop(0,'#ffffef');core.addColorStop(.28,'#fff5ce');
+  core.addColorStop(.6,'#ffd58c');core.addColorStop(1,'#e88130');
+  c.globalCompositeOperation='screen';
+  for(let i=0;i<lanternGlass.length;i++){
+    const p=lanternGlass[i];
+    c.beginPath();c.moveTo(p[0],p[1]);
+    for(let n=2;n<8;n+=2)c.lineTo(p[n],p[n+1]);
+    c.closePath();c.fillStyle=core;c.globalAlpha=level*(i===1?1:.79);c.fill();
+  }
+  c.globalAlpha=level*.67;
+  stroke(c,'#fff8df',3,131,144,139,220);
+  stroke(c,'#ffd090',3,99,144,116,221);
+  stroke(c,'#ffb355',3,91,135,202,135);
+  c.restore();
+}
+// Paint static pools once when rebuilding the terrain, including the transparent
+// foreground used above the native GL surface.
+function shoreLighting(c,w,h,card){
+  const atlas=card.plates?.shore;
+  if(!atlas?.naturalWidth)return;
+  const {day,ambient}=card.light,snow=card.surface.snow;
+  const level=outdoorLevel(card),spill=level*(1-day)**2;
+  const path=(card.isPreview?card.previewHoliday:card.holiday)&&enabled(card,'path');
+  if(!level&&!path)return;
+  c.save();c.scale(w/620,h/365);
+  if(level){
+    c.globalCompositeOperation='screen';
+    for(const x of lampPositions){
+      const left=x<500,dir=left?1:-1;
+      // Light reaches the bank and fades before the waterline.
+      lampPool(c,x+dir*2,282,24,8,spill*(.27+.06*snow),-dir*.10);
+      lampPool(c,x+dir*5,288,31,13,spill*.115,-dir*.15);
+      lampPool(c,x,259,13,12,level*(.30-.23*day));
+      lampPool(c,x,259,4.7,4.4,level*.46);
+      lantern(c,x-5.3,255,10.6,28/1238,level);
+    }
+    // Keep the grazing light below the eaves and outside the window panes.
+    c.save();c.beginPath();
+    c.moveTo(483,258);c.lineTo(495,247);c.lineTo(515,260);c.lineTo(557,262);
+    c.lineTo(557,275);c.lineTo(483,275);c.closePath();
+    c.rect(489,258,14,11);c.rect(522,259,11,10);c.clip('evenodd');
+    lampPool(c,482,267,30,17,spill*.19);
+    lampPool(c,553,266,30,13,spill*.16);
+    c.restore();
+  }
+  if(path){
+    const k=atlas.naturalWidth/1254;
+    for(const [i,[cx,ground,half]] of pathSteps.entries()){
+      const y=ground+snow*(.6+i*.13),scale=.87+i*.052;
+      for(const side of [-1,1]){
+        const x=cx+side*half;
+        c.save();c.translate(x,y);c.scale(scale,scale);
+        c.globalCompositeOperation='screen';
+        lampPool(c,-side*1.35,-.18,5,1.55,spill*.52);
+        c.globalCompositeOperation='source-over';c.globalAlpha=.6+.4*ambient;
+        oval(c,0,0,1.46,.38,'#090f1dc2');
+        // Use the glass and metal of the full-size lantern, with a shorter post.
+        c.drawImage(atlas,18*k,420*k,257*k,830*k,-1.62,-3.3,3.24,3.42);
+        c.drawImage(atlas,18*k,16*k,257*k,405*k,-1.62,-5.7,3.24,2.52);
+        if(level){
+          c.globalCompositeOperation='screen';
+          lampPool(c,0,-4.66,4,3.4,level*(.61-.49*day));
+          lantern(c,-1.62,-5.7,3.24,2.52/405,level);
+          lampPool(c,0,-4.66,1.08,.88,level*.62);
+        }
+        c.restore();
+      }
+    }
+  }
+  c.restore();
+}
 function hasCamp(card){
   return card.season==='summer'&&enabled(card,'camp');
 }
@@ -1979,7 +2160,7 @@ function roofLights(snow){
 }
 
 function shoreDetails(c,w,h,card){
-  const {cabin,festive,season,t,light:{day}}=card;
+  const {festive,t,light:{day}}=card;
   if(!card.plates?.shore?.naturalWidth)return;
   const camp=hasCamp(card);
   c.save();c.scale(w/620,h/365);c.lineCap='round';c.lineJoin='round';
@@ -1988,22 +2169,15 @@ function shoreDetails(c,w,h,card){
       card.roofSnow=card.surface.snow;
       card.bulbs=roofLights(card.roofSnow);
     }
-    for(const [n,[a,b]] of card.bulbs.entries()){
-      const color=['#ffba43','#ff5353','#70eece','#fff4ba','#73bfff'][n%5];
-      c.globalAlpha=.62+.26*Math.sin(t*2+n*.8)-.25*day;
-      flare(c,a,b,4.6,color);c.globalAlpha=.96;
-      disc(c,a,b,1.05,color);disc(c,a,b,.46,'#fffada');
+    c.strokeStyle='#17211ea8';c.lineWidth=.34;c.beginPath();
+    for(const [x,y] of card.bulbs)c.lineTo(x,y-.55);
+    c.stroke();
+    for(const [n,[x,y]] of card.bulbs.entries()){
+      const pulse=.90+.10*Math.sin(t*1.35+n*.78);
+      fairyBulb(c,x,y+.55,n%5,day,pulse,.92);
     }
   }
   c.globalAlpha=1;
-  if(cabin.outdoor)for(const x of lampPositions){
-    c.save();c.globalCompositeOperation='lighter';
-    flare(c,x,259,15-day*9,'#ffb03b8a');
-    flare(c,x,259,4,'#ffa623a0');
-    oval(c,x,259,1.05,1.18,'#ffe6b4');
-    c.translate(x,282);c.scale(1,.32);
-    flare(c,0,0,17,'#ffba526e');c.restore();
-  }
   if(camp){
     c.globalCompositeOperation='lighter';
     c.globalAlpha=.66*(1-day);
@@ -2552,13 +2726,6 @@ function village(c,w,h,card){
   c.save();c.scale(w/620,h/365);c.imageSmoothingQuality='high';
   if(enabled(card,'snowman')&&season==='winter'&&card.surface.snow>.42)photo(332,941,278,313,452,285,12,14);
   if(holiday&&enabled(card,'gifts'))photo(945,976,309,259,431,281,14,10);
-  if(holiday&&enabled(card,'path')){
-    for(let i=0;i<10;i++){
-      const x=496-i*4+(i%2)*14,y=275+i*1.9;
-      stroke(c,'#534239',.7,x,y,x,y-3);
-      flare(c,x,y-3,6,'#ffae44bd');disc(c,x,y-3,1,'#ffe9a8');
-    }
-  }
   if(enabled(card,'balloons')&&(isPreview?feature==='balloons':card.cfg.birthday===card.local.date)){
     c.save();c.globalAlpha=card.light.ambient;
     for(let i=0;i<5;i++){
@@ -3220,6 +3387,7 @@ class Skyview extends HTMLElement {
       // Retain reflected skylight on glass, metal and fabric at small display sizes.
       land.globalAlpha=.22*light.ambient;
       shoreObjects(land,w,h,this);
+      shoreLighting(land,w,h,this);
       land.globalAlpha=this.cabin.light===null ? .85*(1-day):this.cabin.light ? .92:0;
       for(const [x,y,r] of [[1346,680,39],[1436,681,24],[1349,850,42]]){
         if(y>800&&this.surface.ice>0)continue;

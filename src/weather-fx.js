@@ -76,6 +76,96 @@ function isHoliday(date,timeZone){
   const number=type=>Number(parts.find(p=>p.type===type).value);
   return (number('month')===12&&number('day')>=15)||(number('month')===1&&number('day')<=14);
 }
+// A small shared optical atlas keeps gradients out of the animation loop.
+// One row for the bulb and socket, another for coloured light scatter.
+let holidayAtlas;
+function glassAtlas(){
+  if(holidayAtlas)return holidayAtlas;
+  const canvas=document.createElement('canvas');
+  canvas.width=480;canvas.height=384;
+  const g=canvas.getContext('2d');
+  const tones=['#ffaf39','#ff3728','#53edb2','#ffeaaa','#54baff'];
+  for(const [i,tint] of tones.entries()){
+    g.save();g.translate(48+96*i,48);
+    const socket=g.createLinearGradient(-14,0,14,0);
+    socket.addColorStop(0,'#080d10');socket.addColorStop(.36,'#627064');socket.addColorStop(1,'#101615');
+    g.fillStyle=socket;g.fillRect(-12,-44,24,24);
+    const glass=g.createRadialGradient(-4,-2,2,0,5,28);
+    glass.addColorStop(0,'#fffef2');glass.addColorStop(.24,'#fff4d8');
+    glass.addColorStop(.54,tint);glass.addColorStop(.85,tint+'be');glass.addColorStop(1,'#73453685');
+    oval(g,0,3,18,26,glass);
+    oval(g,-9,-6,2.7,7,'#ffffffc0');
+    g.translate(0,96);
+    const scatter=g.createRadialGradient(0,0,0,0,0,47);
+    for(const [d,alpha] of [[0,'ff'],[.11,'ec'],[.22,'9a'],[.46,'3b'],[.78,'0b'],[1,'00']])
+      scatter.addColorStop(d,tint+alpha);
+    disc(g,0,0,47,scatter);
+    g.restore();
+  }
+  glassBall(g,0,[235,24,30]);
+  glassBall(g,96,[248,157,33]);
+  foldedStar(g);
+  return holidayAtlas=canvas;
+}
+// Reflect the sky, distant ridge, needles and nearby lights in a lacquered
+// sphere. Bake once at 96 px so the tree can move without per-frame shading.
+function glassBall(g,left,tint){
+  const tile=g.createImageData(96,96),data=tile.data;
+  for(let j=0;j<96;j++)for(let i=0;i<96;i++){
+    const x=(i-47.5)/36,y=(j-47.5)/36,r=x*x+y*y;
+    if(r>1)continue;
+    const z=Math.sqrt(1-r),u=2*x*z,v=2*y*z;
+    const ridge=-.28+.09*Math.sin(6*u)+.04*Math.sin(19*u);
+    const sky=clamp((ridge-v)*2.8+.5);
+    const snow=clamp((v-.18-.08*Math.cos(8*u))*1.65);
+    const edge=(1-z)**3;
+    const light=clamp(.65*z-.52*x-.55*y);
+    const glint=Math.exp(-((u+.58)**2+(v+.65)**2)*50)*(z>.6?1:0);
+    const lamp=Math.exp(-((u-.83)**2+(v-.15)**2)*140)*(z>.6?1:0);
+    const shade=.26+.56*light+.18*sky+.29*snow+.21*edge;
+    const k=4*(96*j+i);
+    for(let n=0;n<3;n++)data[k+n]=tint[n]*shade+
+      (40+n*12)*sky+snow*14+edge*80+glint*345+lamp*(270-n*86);
+    data[k+3]=255;
+  }
+  g.putImageData(tile,left,192);
+  g.save();g.translate(left+48,240);
+  const brass=g.createLinearGradient(-8,0,8,0);
+  ['#53310e','#e7aa41','#fff6c1','#82521e','#c89534'].forEach((v,i)=>brass.addColorStop(i/4,v));
+  g.fillStyle=brass;g.fillRect(-8,-43,16,9);
+  g.lineWidth=2;g.strokeStyle=brass;g.beginPath();g.arc(0,-43,3.8,0,tau);g.stroke();
+  g.restore();
+}
+// The central ridge of each point divides two differently lit brass facets.
+function foldedStar(g){
+  g.save();g.translate(288,288);
+  const vertex=i=>{
+    const a=tau*i/10-Math.PI/2,r=i%2?34:88;
+    return [r*Math.cos(a),r*Math.sin(a)];
+  };
+  const faces=['#a3540c','#ffeeb1','#ab5308','#ffce57','#a8530b',
+    '#ffdc7f','#762f05','#ffe785','#d37513','#fff1a3'];
+  g.fillStyle='#956121';g.fillRect(-4,22,8,66);
+  for(let i=0;i<10;i++){
+    const p=vertex(i),q=vertex(i+1),tip=i%2?q:p;
+    const metal=g.createLinearGradient(0,0,...tip);
+    metal.addColorStop(0,'#fff6bb');metal.addColorStop(.29,faces[i]);
+    metal.addColorStop(.73,i%2?'#e79220':'#793605');metal.addColorStop(1,'#ffec92');
+    g.beginPath();g.moveTo(0,0);g.lineTo(...p);g.lineTo(...q);g.closePath();
+    g.fillStyle=metal;g.fill();
+    g.strokeStyle=i%2?'#fff5b4':'#dc932f';g.lineWidth=1.6;g.stroke();
+  }
+  g.restore();
+}
+function fairyBulb(c,x,y,index,day,pulse,size){
+  const atlas=glassAtlas(),sx=index*96;
+  c.globalAlpha=.96;
+  c.drawImage(atlas,sx,0,96,96,x-1.6*size,y-1.6*size,3.2*size,3.2*size);
+  c.globalCompositeOperation='screen';
+  c.globalAlpha=pulse*(.84-.68*day);
+  c.drawImage(atlas,sx,96,96,96,x-5*size,y-5*size,10*size,10*size);
+  c.globalCompositeOperation='source-over';c.globalAlpha=1;
+}
 function holidayTree(c,w,h,card){
   const {day}=card.light;
   const t=card.cfg.effects===false?0:card.t;
@@ -83,7 +173,6 @@ function holidayTree(c,w,h,card){
   c.scale(w/620,h/365);
   c.translate(432,207);
   const shift=y=>card.firBend?.(207+y)??0;
-  const bulbs=['#ff5051','#ffd269','#5edfff','#fff2ab','#78ffb4'];
   for(let row=0;row<5;row++){
     const half=5+row*3.3,y=10+row*11.5,n=3+row*2;
     const curve=u=>y+3.4*(1-u*u)+u*(row%2?2:-2);
@@ -91,33 +180,28 @@ function holidayTree(c,w,h,card){
     for(let i=0;i<=16;i++){
       const u=i/8-1;c.lineTo(half*u+shift(curve(u)),curve(u));
     }
-    c.lineWidth=.72;c.strokeStyle='#523614af';c.stroke();
+    c.lineWidth=.37;c.strokeStyle='#17231eca';c.stroke();
     for(let j=0;j<n;j++){
       const u=2*j/(n-1)-1,v=curve(u),x=half*u+shift(v);
-      const color=bulbs[(row*2+j)%bulbs.length];
-      const pulse=.72+.28*Math.sin(t*2.7+j*1.6+row*2);
-      c.globalAlpha=pulse*(1-day*.67);flare(c,x,v,5.6,color);
-      c.globalAlpha=.95;disc(c,x,v,1.3,color);
-      c.globalAlpha=pulse;disc(c,x,v,.74,'#fff7dd');
-      c.globalAlpha=1;
+      const pulse=.85+.15*Math.sin(t*1.6+j*1.6+row*2);
+      fairyBulb(c,x,v+.82,(row*2+j)%5,day,pulse,1.04);
     }
     for(const side of [-1,1]){
-      const yBall=curve(.66*side)+3.6,x=half*side*.66+shift(yBall);
-      disc(c,x,yBall,1.88,(side===1)===(row%2===0)?'#d92530':'#f6b337');
-      disc(c,x-.55,yBall-.63,.61,'#fff3c9');
+      const u=side*(.57+.10*Math.sin(row*3+side)),yBall=curve(u)+4.8;
+      const x=half*u+shift(yBall),size=4.75+.42*Math.cos(row*2+side);
+      stroke(c,'#a8854f',.21,x,curve(u),x,yBall-size*.4);
+      c.globalAlpha=.78+.22*day;
+      c.drawImage(glassAtlas(),(side===1)===(row%2===0)?0:96,192,96,96,x-size/2,yBall-size/2,size,size);
+      c.globalAlpha=1;
     }
   }
-  c.translate(shift(-1),0);
-  c.globalAlpha=.86-day*.42;
-  flare(c,0,-1,15,'#ffb937');
+  c.translate(shift(0),1.2);
+  c.globalAlpha=.48-.39*day;
+  flare(c,0,-1,12,'#ffc056');
   c.globalAlpha=1;
-  c.beginPath();
-  for(let i=0;i<10;i++){
-    const a=tau*i/10-Math.PI/2,r=i%2?2.45:6.4;
-    c.lineTo(r*Math.cos(a),r*Math.sin(a)-1);
-  }
-  c.closePath();c.fillStyle='#ffdf69';c.fill();
-  c.lineWidth=.7;c.strokeStyle='#ffad25';c.stroke();
-  disc(c,0,-1,1.55,'#fffbe6');
+  c.drawImage(glassAtlas(),192,192,192,192,-7,-8,14,14);
+  c.globalCompositeOperation='screen';
+  c.globalAlpha=.79-.62*day;
+  flare(c,0,-1,4.6,'#ffe398');
   c.restore();
 }
