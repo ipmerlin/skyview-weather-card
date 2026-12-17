@@ -81,14 +81,22 @@ for(const t of [10,12,24,35.9,36]){
 }
 assert.deepEqual(drawn,['skaters','wild','wild','wild','skaters']);
 // The head and the tail must travel offscreen without fading in the sky.
-const stars=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+'\nstarlight',{
+const stars=require('node:vm').runInNewContext(require('fs').readFileSync('src/effects.js','utf8')+'\nsceneEffects',{
+  tau:2*Math.PI,enabled:(_,key)=>key!=='aircraft',eventInterval:(_,key)=>key==='comet'?163:27,
   clamp:n=>Math.min(1,Math.max(0,n)),wrap:(a,b)=>a%b,loadPlate:()=>({naturalWidth:512}),disc(){},stroke(){},flare(){}
 });
 for(const preview of [false,true]){
   const frames=[];
-  const ctx={save(){},restore(){},translate(x){this.x=x},rotate(){},drawImage(){frames.push([this.x,this.globalAlpha])},
+  const stack=[];
+  const ctx={clipped:false,scale(){},rect(){},ellipse(){},clip(){this.clipped=true},
+    save(){stack.push(this.clipped)},restore(){this.clipped=stack.pop()},translate(x){this.x=x},rotate(){},drawImage(){assert(!this.clipped,'Moon mask must not clip the comet');frames.push([this.x,this.globalAlpha])},
     createRadialGradient(){return this.createLinearGradient()},createLinearGradient(){return {addColorStop(){}}},stroke(){},beginPath(){},moveTo(){},quadraticCurveTo(){},lineTo(){},closePath(){},fill(){}};
-  for(let i=0;i<=100;i++)stars(ctx,(preview?0:15)+(preview?14.5:24)*i/100,Array(32).fill([0,0,0]),preview,{});
+  for(let i=0;i<=100;i++)stars(ctx,620,365,{
+    t:(preview?0:15)+(preview?14.5:24)*i/100,points:Array(32).fill([0,0,0]),
+    model:{kind:'clear-night',cover:0,elev:-20},cfg:{preview_effects:preview},
+    moonDisk:{x:242,y:84.5,r:22}
+  },'sky');
+  assert.equal(stack.length,0);
   assert(frames[0][0]>660&&frames.at(-1)[0]<-170);
   assert(frames.every(([x,alpha],i)=>alpha===1&&(!i||x<frames[i-1][0])));
 }

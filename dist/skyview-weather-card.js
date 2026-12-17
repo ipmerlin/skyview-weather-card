@@ -1137,38 +1137,38 @@ function starlight(c,t,points,preview,card){
       stroke(c,'#d7eaffaa',.6,x,y-4,x,y+4);
     }
   }
-  for(const comet of [true,false]){
-    const key=comet?'comet':'meteor';
-    if(card.cfg&&!enabled(card,key))continue;
-    const period=preview?(comet?15:4):card.cfg?eventInterval(card,key):(comet?163:27);
-    const age=t-(comet?(preview?0:15):(preview?1:4));
-    const f=wrap(age,period)/(comet?(preview?14.5:24):.95);
-    if(age<0||f>1)continue;
-    const seed=points[Math.floor(age/period)%points.length][0];
-    c.save();
-    // Let the entire 190 px comet texture clear both edges at full brightness.
-    c.globalAlpha=(card.light?.contrast??1)*(comet?1:clamp(Math.min(f,1-f)*4));
-    c.translate(comet?668-852*f:350+230*seed-190*f,comet?23+123*f:4+28*seed+123*f);
-    c.rotate(comet?-.143:-.57);
-    if(comet){
-      const texture=loadPlate(card,'comet');
-      if(texture.naturalWidth){
-        c.globalCompositeOperation='screen';
-        c.drawImage(skyTexture(card,texture,'cometCutout'),-34,-48.5,190,95);
-        disc(c,0,0,.9,'#eeffff');
-      }
-      c.restore();continue;
+}
+function skyTrail(c,t,points,preview,card,comet){
+  const key=comet?'comet':'meteor';
+  if(card.cfg&&!enabled(card,key))return;
+  const period=preview?(comet?15:4):card.cfg?eventInterval(card,key):(comet?163:27);
+  const age=t-(comet?(preview?0:15):(preview?1:4));
+  const f=wrap(age,period)/(comet?(preview?14.5:24):.95);
+  if(age<0||f>1)return;
+  const seed=points[Math.floor(age/period)%points.length][0];
+  c.save();
+  // Let the entire 190 px comet texture clear both edges at full brightness.
+  c.globalAlpha=(card.light?.contrast??1)*(comet?1:clamp(Math.min(f,1-f)*4));
+  c.translate(comet?668-852*f:350+230*seed-190*f,comet?23+123*f:4+28*seed+123*f);
+  c.rotate(comet?-.143:-.57);
+  if(comet){
+    const texture=loadPlate(card,'comet');
+    if(texture.naturalWidth){
+      c.globalCompositeOperation='screen';
+      c.drawImage(skyTexture(card,texture,'cometCutout'),-34,-48.5,190,95);
+      disc(c,0,0,.9,'#eeffff');
     }
-    const len=75;
-    const tail=c.createLinearGradient(0,0,len,0);
-    tail.addColorStop(0,'#fffcf3');tail.addColorStop(.24,'#addefba0');tail.addColorStop(1,'#91cfff00');
-    c.fillStyle=tail;c.beginPath();c.moveTo(0,0);
-    c.quadraticCurveTo(len*.38,-2,len,-1);
-    c.lineTo(len,1);c.closePath();c.fill();
-    stroke(c,tail,1,0,0,len,0);
-    flare(c,0,0,7,'#cef4ffcb');
-    disc(c,0,0,1.45,'white');c.restore();
+    c.restore();return;
   }
+  const len=75;
+  const tail=c.createLinearGradient(0,0,len,0);
+  tail.addColorStop(0,'#fffcf3');tail.addColorStop(.24,'#addefba0');tail.addColorStop(1,'#91cfff00');
+  c.fillStyle=tail;c.beginPath();c.moveTo(0,0);
+  c.quadraticCurveTo(len*.38,-2,len,-1);
+  c.lineTo(len,1);c.closePath();c.fill();
+  stroke(c,tail,1,0,0,len,0);
+  flare(c,0,0,7,'#cef4ffcb');
+  disc(c,0,0,1.45,'white');c.restore();
 }
 // Register each exposure at the breast so the torso stays steady through the stroke.
 // [crop x, y, width, height, breast x, y] in the original 1254 px sheet.
@@ -1509,6 +1509,7 @@ function sceneEffects(c,w,h,card,layer){
   if((layer==='sky'||layer==='air')&&enabled(card,'aircraft'))flyBy(c,card,layer);
   if(layer==='sky'&&elev< -6&&cover<.45&&fair){
     if(winter&&enabled(card,'aurora'))aurora(c,card);
+    c.save();
     if(card.moonDisk){
       const {x,y,r}=card.moonDisk;
       c.beginPath();c.rect(0,0,620,365);
@@ -1516,6 +1517,10 @@ function sceneEffects(c,w,h,card,layer){
       c.clip('evenodd');
     }
     starlight(c,t,card.points,preview,card);
+    skyTrail(c,t,card.points,preview,card,false);
+    c.restore();
+    // Keep the entire comet, including its faint tail, in front of the lunar disc.
+    skyTrail(c,t,card.points,preview,card,true);
   }
   if(layer==='air'&&elev>0&&fair&&Math.abs(wind)<11&&!card.previewFlight&&enabled(card,'birds'))birds(c,t,preview,card);
   if(layer==='lake'){
