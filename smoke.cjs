@@ -114,6 +114,30 @@ for(const width of [320,720]){
     await preset.selectOption(String(i));
     assert.equal(await current.evaluate(e=>e.model.unavailable),false);
   }
+  // Compare just the contribution of the branch snow on identical frames.
+  const brightness=[];
+  for(const [scene,phase] of [[12,'0'],[12,'4'],[2,'4']]){
+    await preset.selectOption(String(scene));
+    await dialog.locator('#moonChoice').selectOption(phase);
+    await dialog.locator('#breeze').fill('8');
+    brightness.push(await current.evaluate(e=>{
+      const canvas=e.el('#scene'),ctx=canvas.getContext('2d');
+      const sample=enabled=>{
+        e.cfg.show_branches=enabled;e.t=.85;e.draw();
+        return ctx.getImageData(0,0,Math.floor(canvas.width*.2),canvas.height).data;
+      };
+      const off=sample(false),on=sample(true);
+      delete e.cfg.show_branches;
+      let sum=0,peak=0;
+      for(let i=0;i<off.length;i+=4){
+        const d=Math.max(0,on[i]-off[i]);
+        sum+=d;peak=Math.max(peak,d);
+      }
+      return {sum,peak};
+    }));
+  }
+  const [dark,moon,daylight]=brightness;
+  assert(dark.sum<moon.sum&&moon.sum<daylight.sum&&moon.peak<90,JSON.stringify(brightness));
   // Winter sunset used to hide the second window behind a flat dark square.
   await preset.selectOption('2');
   await dialog.locator('#timeChoice').selectOption('sunset');

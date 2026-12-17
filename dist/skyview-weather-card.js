@@ -1931,6 +1931,42 @@ function swanFamily(c,card,f){
   }
   c.restore();
 }
+// Timing is relative to release, so detached snow never follows the branch back.
+function branchSnow(c,card){
+  const {t,model:{wind,cover},light:{day,moonlight,warm}}=card;
+  const age=wrap(t,6);
+  if(age>=2.8)return;
+  const event=Math.floor(t/6);
+  const [base,y,group]=[[53,222,0],[579,219,2],[422,228,1],[27,185,0]][event%4];
+  const motion=treeMotion(card);
+  const x=base+(motion?treeBend(treeGroups[group],{...motion,t:t-age})(y):0);
+  const sun=day*(1-.23*cover);
+  const shade=mix([55,72,98],[110,134,164],moonlight);
+  const color=rgb(mix(mix(shade,[227,237,245],sun),[244,201,163],warm*.35));
+  const opacity=(.23+.16*moonlight+.44*sun)*clamp(card.surface.snow*1.6);
+  c.save();
+  for(let i=0;i<(card.cfg.eco?22:38);i++){
+    const [u,v,z]=card.points[(event*41+i)%card.points.length];
+    const dt=age-.32*u;
+    if(dt<=0)continue;
+    // Fine grains drift with the wind; heavier crumbs fall faster and closer.
+    const mass=z*z,life=2.46-.98*mass-.35*v;
+    if(dt>=life)continue;
+    const f=dt/life;
+    const drift=wind*(1.9-1.25*mass)*dt*dt/(1+dt);
+    const px=x+(v-.5)*(16+18*dt)+drift+1.6*Math.sin(6*dt+i)*dt;
+    const py=y+(u-.5)*5+(14+27*mass)*dt*dt/(1+.38*dt);
+    const r=(.48+mass*1.1)*(1-.55*f);
+    c.globalAlpha=opacity*clamp(dt*8)*clamp((1-f)*1.8);
+    if(i<6){
+      c.globalAlpha*=.28;
+      flare(c,px,py,3+12*f,color);
+    }else{
+      oval(c,px,py,r,r*(.75+.32*v),color);
+    }
+  }
+  c.restore();
+}
 function nature(c,w,h,card){
   const {t,season,model:{wind,elev,a,kind,period},surface:{temperature,snow,ice},feature}=card;
   const winter=season==='winter',summer=season==='summer',fair=fairWeather(kind);
@@ -1973,13 +2009,7 @@ function nature(c,w,h,card){
     }
   }
   if(winter&&snow>.3&&Math.abs(wind)>=5&&enabled(card,'branches')){
-    const img=loadPlate(card,'powder'),f=wrap(t,6)/2.8;
-    if(img.naturalWidth&&f<1){
-      c.save();c.globalAlpha=.7*Math.sin(Math.PI*f);
-      const x=[78,584,403,26][Math.floor(t/6)%4];
-      for(let i=0;i<4;i++)c.drawImage(img,i%2*img.naturalWidth/2,Math.floor(i/2)*img.naturalHeight/2,img.naturalWidth/2,img.naturalHeight/2,x+wind*3*f-10+i*3,223+47*f*f+i*5,14+14*f,18);
-      c.restore();
-    }
+    branchSnow(c,card);
   }
   if((card.icicles||feature==='icicles')&&enabled(card,'icicles')){
     for(const [i,[x,y]] of roofLights(snow).slice(12).entries()){
